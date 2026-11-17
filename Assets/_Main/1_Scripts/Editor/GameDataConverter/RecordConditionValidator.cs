@@ -11,7 +11,7 @@ using DesktopCompanion.Systems;
 namespace DesktopCompanion.EditorTools
 {
     /// <summary>
-    /// GameData의 시트 조건 칸(m_condition)을 런타임과 같은 규칙(RecordConditions.TryParse)으로 검증한다.
+    /// GameData의 시트 조건 칸(m_condition)을 런타임과 같은 규칙(RecordConditionRule.TryParse)으로 검증한다.
     /// GameData 변환 완료 시 자동 실행되며, 메뉴에서 현재 GameData.json을 대상으로 다시 실행할 수 있다.
     /// </summary>
     public static class RecordConditionValidator
@@ -91,7 +91,7 @@ namespace DesktopCompanion.EditorTools
                 }
 
                 checkedCount++;
-                if (RecordConditions.TryParse(text, out _, out string error) == false)
+                if (RecordConditionRule.TryParse(text, out _, out string error) == false)
                 {
                     errorCount++;
                     Debug.LogError($"[RecordConditionValidator] {typeName} {id}: {error}");
