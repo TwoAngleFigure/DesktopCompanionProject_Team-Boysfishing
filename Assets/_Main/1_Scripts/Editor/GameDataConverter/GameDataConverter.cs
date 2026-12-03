@@ -142,7 +142,7 @@ namespace DesktopCompanion.EditorTools
             => header is string name && !string.IsNullOrWhiteSpace(name) && !name.StartsWith("#");
 
         // 시트 데이터 → 외부 포맷 모양 JObject (Normalizer 입력 규약에 맞춤)
-        private static JObject BuildExternalShape(
+        internal static JObject BuildExternalShape(
             Dictionary<string, SortedDictionary<int, Dictionary<int, object>>> sheets)
         {
             var root = new JObject();
