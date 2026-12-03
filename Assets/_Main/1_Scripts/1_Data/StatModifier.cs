@@ -33,7 +33,8 @@ namespace DesktopCompanion.Data
 
     /// <summary>
     /// 플레이어 스탯 변경 정의. "어떤 스탯을, 어떻게, 얼마나".
-    /// 적용 순서(Add→Multiply 등)는 PlayerSystem 구현 시 확정.
+    /// PlayerSystem은 Add를 먼저 반영하고 Multiply 계수들을 곱한다.
+    /// AutoBattleCooltime의 Add는 기존 규칙대로 간격 감소량이다.
     /// </summary>
     [System.Serializable]
     public class StatModifier

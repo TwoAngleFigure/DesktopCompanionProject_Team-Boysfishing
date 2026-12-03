@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DesktopCompanion.Core;
 using DesktopCompanion.Data;
 using DesktopCompanion.Entities;
@@ -221,6 +222,8 @@ namespace DesktopCompanion.Systems
             // 여기서 캐릭터의 기본 스탯은 어떠한 경우에도 무조건 갱신됩니다!
             InitializeStat();
 
+            Dictionary<PlayerStat, float> multipliers = null;
+
             foreach (EntityHandle equitmentHandle in entity_Player.Equipped.Values)
             {
                 // 🛡️ [방어 코드 1] 슬롯이 비어있으면 해당 칸의 추가 스탯 계산만 건너뜁니다.
@@ -244,6 +247,14 @@ namespace DesktopCompanion.Systems
 
                 foreach (StatModifier stat in modifiers)
                 {
+                    if (stat == null) continue;
+                    if (stat.Operation == ModifierOperation.Multiply)
+                    {
+                        multipliers ??= new Dictionary<PlayerStat, float>();
+                        multipliers.TryGetValue(stat.Stat, out float factor);
+                        multipliers[stat.Stat] = (multipliers.ContainsKey(stat.Stat) ? factor : 1f) * stat.Value;
+                        continue;
+                    }
                     switch (stat.Stat)
                     {
                         case PlayerStat.DamagePerClick:
@@ -285,6 +296,31 @@ namespace DesktopCompanion.Systems
                         case PlayerStat.InventorySize:
                             m_baseInventorySize += (int)stat.Value;
                             break;
+                    }
+                }
+            }
+
+            // 기존 Add의 쿨타임 감소/정수 변환 규칙은 유지한다. 부위·목록 순서에 관계없이 Add 후 Multiply.
+            if (multipliers != null)
+            {
+                foreach (var modifier in multipliers)
+                {
+                    float factor = modifier.Value;
+                    switch (modifier.Key)
+                    {
+                        case PlayerStat.DamagePerClick: m_baseDamagePerClick = (int)(m_baseDamagePerClick * factor); break;
+                        case PlayerStat.ManualDamagePerHitMultiply: m_baseManualDamagePerHitMultiply *= factor; break;
+                        case PlayerStat.BattleTimeVariable: m_baseBattleTimeVariable = (int)(m_baseBattleTimeVariable * factor); break;
+                        case PlayerStat.CriticalChance: m_baseCriticalChance *= factor; break;
+                        case PlayerStat.CriticalMultiply: m_baseCriticalMultiply *= factor; break;
+                        case PlayerStat.AutoBattleCooltime: m_baseAutoBattleCooltime *= factor; break;
+                        case PlayerStat.AutoSpeedPerTime: m_baseAutoSpeedPerTime *= factor; break;
+                        case PlayerStat.AutoDamagePerHitMultiply: m_baseAutoDamagePerHitMultiply *= factor; break;
+                        case PlayerStat.MapMovementSpeedPerTime: m_baseMapMovementSpeedPerTime *= factor; break;
+                        case PlayerStat.InventorySize: m_baseInventorySize = (int)(m_baseInventorySize * factor); break;
+                        case PlayerStat.ProbabilityAtFishSize: m_baseProbabilityAtFishSize *= factor; break;
+                        case PlayerStat.ProbabilityAtFishRarity: m_baseProbabilityAtFishRarity *= factor; break;
+                        case PlayerStat.GoldGettingMultiply: m_baseGoldGettingMultiply *= factor; break;
                     }
                 }
             }
