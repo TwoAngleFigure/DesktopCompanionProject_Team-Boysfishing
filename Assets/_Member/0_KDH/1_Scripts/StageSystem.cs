@@ -137,18 +137,21 @@ namespace DesktopCompanion.Systems
         public Type StateType => typeof(StageSaveData);
 
         [Header("월드 맵 텍스처 및 2픽셀 육각형 그리드 설정")]
-        [Tooltip("그리드 파싱에 사용할 원본 월드맵 텍스처 (비워두어도 Map_01.png를 자동 탐색하여 바인딩합니다)")]
+        [Tooltip("에디터 툴(World Grid Painter)로 편집·저장한 물/육지 마스크 에셋 (할당 또는 Resources/WorldGridMask_01 존재 시 RGB 판정보다 우선 사용)")]
+        [SerializeField] private WorldGridMaskAsset m_gridMaskAsset;
+
+        [Tooltip("그리드 파싱에 사용할 원본 월드맵 텍스처 (마스크 에셋이 없을 때 폴백으로 사용, 비워두어도 Map_01.png 자동 탐색)")]
         [SerializeField] private Texture2D m_mapTexture;
 
         [Tooltip("그리드 1칸당 픽셀 크기 (기본값: 2픽셀 초정밀 육각 그리드)")]
         [Range(1, 10)]
         [SerializeField] private int m_pixelsPerGrid = 2;
 
-        [Header("스테이지별 사각형(Width x Height) 소속 해역 설정")]
-        [Tooltip("각 스테이지 노드를 중심으로 하는 사각형 해역 크기 설정 리스트 (교집합 진입 시 중심점 거리 우선순위 판정)")]
+        [Header("스테이지별 육각형 클러스터(메인 육각형 + 보조 스탬프) 소속 해역 설정")]
+        [Tooltip("각 스테이지 노드를 중심으로 하는 육각형 해역 및 보조 육각 스탬프 설정 리스트 (교집합 진입 시 중심점 직선거리 우선순위 판정)")]
         [SerializeField] private List<StageAreaRectConfig> m_stageAreaRects = new List<StageAreaRectConfig>();
 
-        [Tooltip("체크 시 유니티 Scene 뷰에서 각 스테이지의 사각형(Width x Height) 해역 범위를 기즈모로 표시합니다.")]
+        [Tooltip("체크 시 유니티 Scene 뷰에서 각 스테이지의 육각형 해역 및 보조 스탬프 범위를 기즈모로 표시합니다.")]
         [SerializeField] private bool m_drawAreaGizmos = true;
 
         // 신규 순수 C# 도메인 엔진 코어
@@ -254,20 +257,33 @@ namespace DesktopCompanion.Systems
 #endif
         }
 
+        public const string DEFAULT_GRID_MASK_RESOURCE_NAME = "WorldGridMask_01";
+        public const string DEFAULT_GRID_MASK_ASSET_PATH = "Assets/_Member/0_KDH/Resources/WorldGridMask_01.asset";
+
         public override void Initialize()
         {
             SyncStageAreaRectsFromSceneView();
             PopulateDefaultStageAreaRects(ref m_stageAreaRects, DataManager?.GetAll<StageData>());
 
-            Texture2D mapTex = ResolveMapTexture();
-            if (mapTex != null)
+            // 1순위: 에디터 툴(World Grid Painter)로 편집·저장된 WorldGridMaskAsset 로드
+            WorldGridMaskAsset maskAsset = ResolveGridMaskAsset();
+            if (maskAsset != null && maskAsset.IsValid)
             {
-                BuildGridFromTexture(mapTex);
+                BuildGridFromMaskAsset(maskAsset);
             }
             else
             {
-                Debug.LogError("[StageSystem] Map_01 텍스처를 찾지 못해 기본 그리드로 폴백합니다. 인스펙터의 m_mapTexture를 확인해주세요.");
-                BuildDefaultGrid();
+                // 2순위(폴백): 마스크 에셋이 없을 경우 기존 Map_01.png RGB 픽셀 자동 판정
+                Texture2D mapTex = ResolveMapTexture();
+                if (mapTex != null)
+                {
+                    BuildGridFromTexture(mapTex);
+                }
+                else
+                {
+                    Debug.LogError("[StageSystem] Map_01 텍스처와 마스크 에셋을 모두 찾지 못해 기본 그리드로 폴백합니다.");
+                    BuildDefaultGrid();
+                }
             }
 
             // 항해 가감속 연출 시간 설정 (가속 5초, 감속 5초, 중단 3초, 최대속도 5)
@@ -393,6 +409,21 @@ namespace DesktopCompanion.Systems
         // =========================================================================
         // 맵 텍스처 안전 로더 & 2픽셀 육각형 그리드 + 사각형 해역 빌더
         // =========================================================================
+        public WorldGridMaskAsset ResolveGridMaskAsset()
+        {
+            if (m_gridMaskAsset != null && m_gridMaskAsset.IsValid)
+                return m_gridMaskAsset;
+
+            m_gridMaskAsset = Resources.Load<WorldGridMaskAsset>(DEFAULT_GRID_MASK_RESOURCE_NAME);
+            if (m_gridMaskAsset != null && m_gridMaskAsset.IsValid)
+                return m_gridMaskAsset;
+
+#if UNITY_EDITOR
+            m_gridMaskAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<WorldGridMaskAsset>(DEFAULT_GRID_MASK_ASSET_PATH);
+#endif
+            return m_gridMaskAsset;
+        }
+
         public Texture2D ResolveMapTexture()
         {
             if (m_mapTexture != null) return m_mapTexture;
@@ -554,6 +585,125 @@ namespace DesktopCompanion.Systems
             };
         }
 
+        private void BuildGridFromMaskAsset(WorldGridMaskAsset maskAsset)
+        {
+            int targetStep = Mathf.Max(1, m_pixelsPerGrid); // 런타임 A* 목표 해상도 (기본 2픽셀 초고속 육각 그리드)
+            int maskStep = Mathf.Max(1, maskAsset.PixelsPerGrid);
+            int downsample = (maskStep < targetStep) ? (targetStep / maskStep) : 1;
+
+            int width = maskAsset.GridWidth / downsample;
+            int height = maskAsset.GridHeight / downsample;
+            float mapW = maskAsset.MapWidth > 0f ? maskAsset.MapWidth : MAP_WIDTH;
+            float mapH = maskAsset.MapHeight > 0f ? maskAsset.MapHeight : MAP_HEIGHT;
+            float cellSize = mapW / width;
+            Vector2 origin = new Vector2(-mapW * 0.5f, -mapH * 0.5f);
+
+            var cellData = new WorldCellData[width, height];
+
+            int stageCount = m_stageAreaRects.Count;
+            int[] stageIds = new int[stageCount];
+            Vector2[] portPositions = new Vector2[stageCount];
+            float[] portRadiiSq = new float[stageCount];
+
+            for (int i = 0; i < stageCount; i++)
+            {
+                var cfg = m_stageAreaRects[i];
+                stageIds[i] = cfg.m_stageId;
+                StageData st = DataManager.GetData<StageData>(cfg.m_stageId);
+                Vector2 basePos = st != null ? st.MapPosition : GetDefaultStageMapPosition(cfg.m_stageId);
+                portPositions[i] = basePos;
+                float pr = Mathf.Max(cellSize * 2f, cfg.m_portRadius);
+                portRadiiSq[i] = pr * pr;
+            }
+
+            int waterCellCount = 0;
+            int maskW = maskAsset.GridWidth;
+            int maskH = maskAsset.GridHeight;
+
+            for (int y = 0; y < height; y++)
+            {
+                float hexRowWorldOffset = ((y & 1) == 1) ? 0.5f * cellSize : 0f;
+                int hexRowMaskOffset = ((y & 1) == 1) ? (downsample >> 1) : 0;
+                float cellWorldY = origin.y + (y + 0.5f) * cellSize;
+
+                for (int x = 0; x < width; x++)
+                {
+                    bool isWater;
+                    if (downsample <= 1)
+                    {
+                        isWater = maskAsset.GetNavigable(x, y);
+                    }
+                    else
+                    {
+                        // 1픽셀 정밀 편집 마스크(2048x1024)를 2픽셀 육각 그리드(1024x512)로 초고속 다운샘플링
+                        // 과반수(> 50%) 물일 때 물로 판정, 5:5 동률은 해안선 안전 우선(육지) 처리
+                        int waterPx = 0;
+                        int totalPx = downsample * downsample;
+                        int baseMx = x * downsample + hexRowMaskOffset;
+                        int baseMy = y * downsample;
+
+                        for (int dy = 0; dy < downsample; dy++)
+                        {
+                            int my = Mathf.Clamp(baseMy + dy, 0, maskH - 1);
+                            for (int dx = 0; dx < downsample; dx++)
+                            {
+                                int mx = Mathf.Clamp(baseMx + dx, 0, maskW - 1);
+                                if (maskAsset.GetNavigable(mx, my))
+                                    waterPx++;
+                            }
+                        }
+
+                        isWater = (waterPx * 2 > totalPx);
+                    }
+
+                    if (isWater) waterCellCount++;
+
+                    float cellWorldX = origin.x + (x + 0.5f) * cellSize + hexRowWorldOffset;
+                    Vector2 cellWorldPos = new Vector2(cellWorldX, cellWorldY);
+
+                    int resolvedAreaId = 0;
+                    int portId = 0;
+                    float bestOverlapDistSq = float.MaxValue;
+                    float bestPortDistSq = float.MaxValue;
+
+                    for (int s = 0; s < stageCount; s++)
+                    {
+                        var cfg = m_stageAreaRects[s];
+                        Vector2 basePos = portPositions[s];
+
+                        if (cfg != null && cfg.TryEvaluateHexInclusion(cellWorldPos, basePos, out float hexCenterDistSq))
+                        {
+                            if (hexCenterDistSq < bestOverlapDistSq)
+                            {
+                                bestOverlapDistSq = hexCenterDistSq;
+                                resolvedAreaId = stageIds[s];
+                            }
+                        }
+
+                        float pdx = cellWorldPos.x - basePos.x;
+                        float pdy = cellWorldPos.y - basePos.y;
+                        float portDistSq = pdx * pdx + pdy * pdy;
+                        if (portDistSq <= portRadiiSq[s] && portDistSq < bestPortDistSq)
+                        {
+                            bestPortDistSq = portDistSq;
+                            portId = stageIds[s];
+                        }
+                    }
+
+                    if (portId > 0 && resolvedAreaId == 0)
+                    {
+                        resolvedAreaId = portId;
+                    }
+
+                    EnvironmentType env = (portId > 0) ? EnvironmentType.Port : EnvironmentType.Ocean;
+                    cellData[x, y] = new WorldCellData((short)x, (short)y, isWater, resolvedAreaId, env, portId);
+                }
+            }
+
+            GridDomain.Initialize(width, height, cellSize, origin, cellData, m_lastStageId);
+            Debug.Log($"[StageSystem] 🎨 에디터 마스크 에셋('{maskAsset.name}', {maskW}x{maskH}) → {width}x{height} 2px 육각 그리드 최적화 로드 완료! (항해 가능 물 셀: {waterCellCount:N0}개)");
+        }
+
         private void BuildGridFromTexture(Texture2D tex)
         {
             int step = Mathf.Max(1, m_pixelsPerGrid); // 기본 2픽셀
@@ -660,7 +810,7 @@ namespace DesktopCompanion.Systems
         /// - 정확히 5:5 동률(예: 4픽셀 중 2:2)일 때는 해안선 침범 방지를 위해 기본적으로 땅(false)으로 판정하되,
         ///   좁은 강줄기 중심부가 끊기지 않도록 정중앙 픽셀이 뚜렷한 물 색상일 때만 물(true)로 인정합니다.
         /// </summary>
-        private static bool EvaluateHexCellWater(Color32[] pixels, int texWidth, int texHeight, int basePx, int basePy, int step)
+        public static bool EvaluateHexCellWater(Color32[] pixels, int texWidth, int texHeight, int basePx, int basePy, int step)
         {
             int waterCount = 0;
             int totalCount = 0;
