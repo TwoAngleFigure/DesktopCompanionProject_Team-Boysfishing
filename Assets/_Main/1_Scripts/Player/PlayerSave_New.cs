@@ -1,3 +1,4 @@
+using DesktopCompanion.Entities;
 using DesktopCompanion.Data;
 using System;
 using System.Collections.Generic;
@@ -28,6 +29,7 @@ namespace DesktopCompanion.Systems
             public string handle;
             public int dataId;
             public int upgradeLevel;
+            public EquipmentStateSave equipmentState;
             public int quantity; // 장착 소모품 수량
         }
     }

@@ -157,6 +157,10 @@ namespace DesktopCompanion.Core
             // 아이템 계열
             m_entityManager.RegisterFactory(typeof(ItemData_Fish),
                 (id, data) => new Entity_Fish(id, (ItemData_Fish)data));
+            m_entityManager.RegisterFactory(typeof(ItemData_Equipment_New),
+                (id, data) => new Entity_Equipment_New(id, (ItemData_Equipment_New)data));
+            m_entityManager.RegisterFactory(typeof(PlayerData_New),
+                (id, data) => new Entity_Player_New(id, (PlayerData_New)data));
             m_entityManager.RegisterFactory(typeof(ItemData_Equipment),
                 (id, data) => new Entity_Equipment(id, (ItemData_Equipment)data));
             m_entityManager.RegisterFactory(typeof(ItemData_Materials),

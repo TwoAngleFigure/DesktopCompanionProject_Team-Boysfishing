@@ -3,6 +3,9 @@ namespace DesktopCompanion.Systems
     /// <summary>전체 계산 결과의 전달용 객체. 최종값은 PlayerSystem_New만 보관한다.</summary>
     public sealed class StatCalculationResult
     {
+        public float Str { get; internal set; }
+        public float Tec { get; internal set; }
+        public float Luk { get; internal set; }
         public float HealthPoint { get; internal set; }
         public float AttackPoint { get; internal set; }
         public float FlatAttackPoint { get; internal set; }

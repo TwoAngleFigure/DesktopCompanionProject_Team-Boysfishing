@@ -179,6 +179,12 @@ namespace DesktopCompanion.Systems
                 slotSave.size = Math.Max(0f, fish.Size);
                 slotSave.quality = NormalizeQuality(fish.Quality);
             }
+            else if (entity is Entity_Equipment_New current && current.State != null)
+            {
+                slotSave.upgradeLevel = Math.Max(0,current.UpgradeLevel);
+                EquipmentRule.TryCaptureState(current.State,out var snapshot,out _);
+                slotSave.equipmentState = snapshot;
+            }
             else if (entity is Entity_Equipment equipment)
             {
                 slotSave.upgradeLevel = Math.Max(0, equipment.UpgradeLevel);
@@ -286,6 +292,15 @@ namespace DesktopCompanion.Systems
         {
             restoredHandle = default;
 
+            if (slotSave.equipmentState != null)
+            {
+                var definition = m_dataManager.GetData<ItemData_Equipment_New>(slotSave.dataId);
+                if (definition == null || !EquipmentRule.TryRestoreState(definition,slotSave.equipmentState,out var snapshot,out _)) return false;
+                restoredHandle = m_entityManager.Restore<ItemData_Equipment_New>(parsedHandle,slotSave.dataId);
+                var currentEquipment = m_entityManager.Get<Entity_Equipment_New>(restoredHandle);
+                if (currentEquipment == null || !currentEquipment.TryInitializeState(snapshot)) return false;
+                currentEquipment.SetUpgradeLevel(Math.Max(0,slotSave.upgradeLevel)); return true;
+            }
             if (m_dataManager.GetData<ItemData_Equipment>(slotSave.dataId) == null)
             {
                 LogWarning($"TryRestoreEquipment failed. Data not found. dataId: {slotSave.dataId}");

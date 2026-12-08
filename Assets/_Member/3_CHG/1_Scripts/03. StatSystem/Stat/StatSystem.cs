@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DesktopCompanion.Data;
 using DesktopCompanion.Entities;
 using UnityEngine;
@@ -30,9 +31,18 @@ namespace DesktopCompanion.Systems
             }
 
             var calculated = CreateBaseStats(player.BaseData);
-            ApplyMainStatFormulas(player, calculated);
-            ApplyEquippedModifiers(player, calculated);
+            if (!TryCollectModifiers(player, out var modifiers)) return false;
+            calculated.Str = Apply(player.Str, PlayerStat_New.Str, modifiers);
+            calculated.Tec = Apply(player.Tec, PlayerStat_New.Tec, modifiers);
+            calculated.Luk = Apply(player.Luk, PlayerStat_New.Luk, modifiers);
+            ApplyMainStatFormulas(player.BaseData, calculated);
+            ApplyDetailModifiers(calculated, modifiers);
             calculated.InventorySize += bonusInventorySize;
+            if (new[] { calculated.Str, calculated.Tec, calculated.Luk, calculated.HealthPoint, calculated.AttackPoint,
+                calculated.FlatAttackPoint, calculated.ArmorPenetration, calculated.MultiHitChance,
+                calculated.CriticalChance, calculated.CriticalDamage, calculated.CCDuration, calculated.BiteTime,
+                calculated.HookingTiming, calculated.SizeModifier, calculated.RarityProbability,
+                calculated.GoldGettingMultiply, calculated.MapMovementSpeedPerTime }.Any(x => float.IsNaN(x) || float.IsInfinity(x))) return false;
             result = calculated;
             return true;
         }
@@ -59,10 +69,10 @@ namespace DesktopCompanion.Systems
             };
         }
 
-        private void ApplyMainStatFormulas(Entity_Player_New player, StatCalculationResult result)
+        private void ApplyMainStatFormulas(PlayerData_New data, StatCalculationResult result)
         {
             var formulas = new Dictionary<PlayerStat_New, string>();
-            foreach (StatFormula definition in player.BaseData.StatFormulas)
+            foreach (StatFormula definition in data.StatFormulas)
             {
                 if (definition == null) continue;
                 if (!IsDetailStat(definition.Stat))
@@ -78,21 +88,21 @@ namespace DesktopCompanion.Systems
                 formulas.Add(definition.Stat, definition.Formula);
             }
 
-            result.HealthPoint = CalculateDetailStat(player, formulas, PlayerStat_New.HealthPoint, result.HealthPoint);
-            result.AttackPoint = CalculateDetailStat(player, formulas, PlayerStat_New.AttackPoint, result.AttackPoint);
-            result.FlatAttackPoint = CalculateDetailStat(player, formulas, PlayerStat_New.FlatAttackPoint, result.FlatAttackPoint);
-            result.ArmorPenetration = CalculateDetailStat(player, formulas, PlayerStat_New.ArmorPenetration, result.ArmorPenetration);
-            result.MultiHitChance = CalculateDetailStat(player, formulas, PlayerStat_New.MultiHitChance, result.MultiHitChance);
-            result.CriticalChance = CalculateDetailStat(player, formulas, PlayerStat_New.CriticalChance, result.CriticalChance);
-            result.CriticalDamage = CalculateDetailStat(player, formulas, PlayerStat_New.CriticalDamage, result.CriticalDamage);
-            result.CCDuration = CalculateDetailStat(player, formulas, PlayerStat_New.CCDuration, result.CCDuration);
-            result.BiteTime = CalculateDetailStat(player, formulas, PlayerStat_New.BiteTime, result.BiteTime);
-            result.HookingTiming = CalculateDetailStat(player, formulas, PlayerStat_New.HookingTiming, result.HookingTiming);
-            result.SizeModifier = CalculateDetailStat(player, formulas, PlayerStat_New.SizeModifier, result.SizeModifier);
-            result.RarityProbability = CalculateDetailStat(player, formulas, PlayerStat_New.RarityProbability, result.RarityProbability);
+            result.HealthPoint = CalculateDetailStat(result, formulas, PlayerStat_New.HealthPoint, result.HealthPoint);
+            result.AttackPoint = CalculateDetailStat(result, formulas, PlayerStat_New.AttackPoint, result.AttackPoint);
+            result.FlatAttackPoint = CalculateDetailStat(result, formulas, PlayerStat_New.FlatAttackPoint, result.FlatAttackPoint);
+            result.ArmorPenetration = CalculateDetailStat(result, formulas, PlayerStat_New.ArmorPenetration, result.ArmorPenetration);
+            result.MultiHitChance = CalculateDetailStat(result, formulas, PlayerStat_New.MultiHitChance, result.MultiHitChance);
+            result.CriticalChance = CalculateDetailStat(result, formulas, PlayerStat_New.CriticalChance, result.CriticalChance);
+            result.CriticalDamage = CalculateDetailStat(result, formulas, PlayerStat_New.CriticalDamage, result.CriticalDamage);
+            result.CCDuration = CalculateDetailStat(result, formulas, PlayerStat_New.CCDuration, result.CCDuration);
+            result.BiteTime = CalculateDetailStat(result, formulas, PlayerStat_New.BiteTime, result.BiteTime);
+            result.HookingTiming = CalculateDetailStat(result, formulas, PlayerStat_New.HookingTiming, result.HookingTiming);
+            result.SizeModifier = CalculateDetailStat(result, formulas, PlayerStat_New.SizeModifier, result.SizeModifier);
+            result.RarityProbability = CalculateDetailStat(result, formulas, PlayerStat_New.RarityProbability, result.RarityProbability);
         }
 
-        private float CalculateDetailStat(Entity_Player_New player, Dictionary<PlayerStat_New, string> formulas, PlayerStat_New stat, float baseValue)
+        private float CalculateDetailStat(StatCalculationResult player, Dictionary<PlayerStat_New, string> formulas, PlayerStat_New stat, float baseValue)
         {
             formulas.TryGetValue(stat, out string expression);
             if (string.IsNullOrWhiteSpace(expression))
@@ -113,7 +123,7 @@ namespace DesktopCompanion.Systems
             return baseValue;
         }
 
-        private bool TryEvaluateFormula(string expression, Entity_Player_New player, float baseValue, out float value, out string error)
+        private bool TryEvaluateFormula(string expression, StatCalculationResult player, float baseValue, out float value, out string error)
         {
             value = 0f;
             if (!m_formulaCache.TryGetValue(expression, out StatFormulaEvaluator evaluator))
@@ -152,116 +162,63 @@ namespace DesktopCompanion.Systems
             }
         }
 
-        private void ApplyEquippedModifiers(Entity_Player_New player, StatCalculationResult result)
+        private bool TryCollectModifiers(Entity_Player_New player, out List<StatModifier_New> result)
         {
-            foreach (EntityHandle equipmentHandle in player.Equipped.Values)
+            result = new List<StatModifier_New>();
+            foreach (EntityHandle handle in player.Equipped.Values)
             {
-                if (equipmentHandle.Value == Guid.Empty) continue;
-
-                Entity entity = EntityManager.Get(equipmentHandle);
-                StatModifier[] modifiers = null;
-                if (entity is Entity_Equipment equipment && equipment.ItemData != null)
+                if (handle.Value == Guid.Empty) continue;
+                Entity entity = EntityManager.Get(handle);
+                if (entity is Entity_Equipment_New equipment)
                 {
-                    modifiers = equipment.CurrentModifiers;
-                }
-                else if (entity is Entity_Consumables consumable && consumable.ItemData != null)
-                {
-                    modifiers = consumable.ItemData.Modifiers;
-                }
-
-                if (modifiers != null)
-                {
-                    ApplyModifiers(result, ConvertLegacyModifiers(modifiers));
-                }
-            }
-        }
-
-        private static IEnumerable<StatModifier_New> ConvertLegacyModifiers(StatModifier[] modifiers)
-        {
-            foreach (StatModifier modifier in modifiers)
-            {
-                if (modifier == null) continue;
-                if (LegacyStatModifierAdapter.TryConvert(modifier, out var converted))
-                {
-                    yield return converted;
-                }
-                else
-                {
-                    Debug.LogWarning($"[StatSystem] 기존 스탯 보정을 변환할 수 없습니다: {modifier.Stat}, {modifier.Operation}");
-                }
-            }
-        }
-
-        private static void ApplyModifiers(StatCalculationResult result, IEnumerable<StatModifier_New> modifiers)
-        {
-            foreach (StatModifier_New stat in modifiers)
-            {
-                if (stat == null) continue;
-                if (stat.Operation != ModifierOperation_New.Add)
-                {
-                    Debug.LogWarning($"[StatSystem] 미지원 연산 {stat.Operation}은 적용하지 않습니다. 연산 규칙 연결이 필요합니다.");
+                    if (!EquipmentRule.TryGetEffects(equipment.State, out var effects, out _)) return false;
+                    if (effects.Main is MainStatValue main)
+                    {
+                        PlayerStat_New target = main.Kind switch { MainStatKind.Str => PlayerStat_New.Str,
+                            MainStatKind.Tec => PlayerStat_New.Tec, MainStatKind.Luk => PlayerStat_New.Luk,
+                            _ => throw new InvalidOperationException("장비 주스탯 종류가 유효하지 않습니다.") };
+                        result.Add(new StatModifier_New(target, ModifierOperation_New.Add, main.Value));
+                    }
+                    result.AddRange(effects.Modifiers);
                     continue;
                 }
-
-                if (float.IsNaN(stat.Value) || float.IsInfinity(stat.Value))
-                {
-                    Debug.LogWarning($"[StatSystem] 유효하지 않은 스탯 보정은 적용하지 않습니다: {stat.Stat}");
-                    continue;
-                }
-
-                switch (stat.Stat)
-                {
-                    case PlayerStat_New.HealthPoint:
-                        result.HealthPoint += stat.Value;
-                        break;
-                    case PlayerStat_New.AttackPoint:
-                        result.AttackPoint += stat.Value;
-                        break;
-                    case PlayerStat_New.FlatAttackPoint:
-                        result.FlatAttackPoint += stat.Value;
-                        break;
-                    case PlayerStat_New.ArmorPenetration:
-                        result.ArmorPenetration += stat.Value;
-                        break;
-                    case PlayerStat_New.MultiHitChance:
-                        result.MultiHitChance += stat.Value;
-                        break;
-                    case PlayerStat_New.CriticalChance:
-                        result.CriticalChance += stat.Value;
-                        break;
-                    case PlayerStat_New.CriticalDamage:
-                        result.CriticalDamage += stat.Value;
-                        break;
-                    case PlayerStat_New.CCDuration:
-                        result.CCDuration += stat.Value;
-                        break;
-                    case PlayerStat_New.BiteTime:
-                        result.BiteTime += stat.Value;
-                        break;
-                    case PlayerStat_New.HookingTiming:
-                        result.HookingTiming += stat.Value;
-                        break;
-                    case PlayerStat_New.SizeModifier:
-                        result.SizeModifier += stat.Value;
-                        break;
-                    case PlayerStat_New.RarityProbability:
-                        result.RarityProbability += stat.Value;
-                        break;
-                    case PlayerStat_New.GoldGettingMultiply:
-                        result.GoldGettingMultiply += stat.Value;
-                        break;
-                    case PlayerStat_New.MapMovementSpeedPerTime:
-                        result.MapMovementSpeedPerTime += stat.Value;
-                        break;
-                    case PlayerStat_New.InventorySize:
-                        result.InventorySize += (int)stat.Value;
-                        break;
-                    default:
-                        Debug.LogWarning($"[StatSystem] 지원하지 않는 스탯 보정: {stat.Stat}");
-                        break;
-                }
+                StatModifier[] legacy = entity is Entity_Equipment old ? old.CurrentModifiers
+                    : entity is Entity_Consumables consumable ? consumable.ItemData?.Modifiers : null;
+                if (legacy == null) continue;
+                foreach (var modifier in legacy)
+                    if (modifier != null && LegacyStatModifierAdapter.TryConvert(modifier,out var converted)) result.Add(converted);
             }
+            return result.All(x => !float.IsNaN(x.Value) && !float.IsInfinity(x.Value)
+                && Enum.IsDefined(typeof(PlayerStat_New),x.Stat) && Enum.IsDefined(typeof(ModifierOperation_New),x.Operation));
         }
 
+        private static float Apply(float value, PlayerStat_New target, IEnumerable<StatModifier_New> modifiers)
+        {
+            double add = 0, percent = 0;
+            foreach (var modifier in modifiers.Where(x => x.Stat == target))
+                if (modifier.Operation == ModifierOperation_New.Add) add += modifier.Value;
+                else percent += modifier.Value;
+            return (float)(((double)value + add) * (1 + percent / 100));
+        }
+
+        private static void ApplyDetailModifiers(StatCalculationResult result, IEnumerable<StatModifier_New> modifiers)
+        {
+            result.HealthPoint = Apply(result.HealthPoint, PlayerStat_New.HealthPoint, modifiers);
+            result.AttackPoint = Apply(result.AttackPoint, PlayerStat_New.AttackPoint, modifiers);
+            result.FlatAttackPoint = Apply(result.FlatAttackPoint, PlayerStat_New.FlatAttackPoint, modifiers);
+            result.ArmorPenetration = Apply(result.ArmorPenetration, PlayerStat_New.ArmorPenetration, modifiers);
+            result.MultiHitChance = Apply(result.MultiHitChance, PlayerStat_New.MultiHitChance, modifiers);
+            result.CriticalChance = Apply(result.CriticalChance, PlayerStat_New.CriticalChance, modifiers);
+            result.CriticalDamage = Apply(result.CriticalDamage, PlayerStat_New.CriticalDamage, modifiers);
+            result.CCDuration = Apply(result.CCDuration, PlayerStat_New.CCDuration, modifiers);
+            result.BiteTime = Apply(result.BiteTime, PlayerStat_New.BiteTime, modifiers);
+            result.HookingTiming = Apply(result.HookingTiming, PlayerStat_New.HookingTiming, modifiers);
+            result.SizeModifier = Apply(result.SizeModifier, PlayerStat_New.SizeModifier, modifiers);
+            result.RarityProbability = Apply(result.RarityProbability, PlayerStat_New.RarityProbability, modifiers);
+            result.GoldGettingMultiply = Apply(result.GoldGettingMultiply, PlayerStat_New.GoldGettingMultiply, modifiers);
+            result.MapMovementSpeedPerTime = Apply(result.MapMovementSpeedPerTime, PlayerStat_New.MapMovementSpeedPerTime, modifiers);
+            double size = Apply(result.InventorySize, PlayerStat_New.InventorySize, modifiers);
+            result.InventorySize = (int)Math.Max(0,Math.Min(int.MaxValue,Math.Floor(size)));
+        }
     }
 }
