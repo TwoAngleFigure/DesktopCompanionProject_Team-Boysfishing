@@ -5,7 +5,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
-using DesktopCompanion.Data;
 using Newtonsoft.Json.Linq;
 
 namespace DesktopCompanion.EditorTools
@@ -116,6 +115,15 @@ namespace DesktopCompanion.EditorTools
         private static int RowNumber(XElement row) => (int)row.Attribute("r");
         private static XElement Cell(XElement row, int column) => row?.Elements(Ns + "c").FirstOrDefault(c => Column((string)c.Attribute("r")) == column);
 
+        private bool TryInteger(XElement cell, out int value)
+        {
+            value = 0;
+            if (!decimal.TryParse(Text(cell), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal number)
+                || number != decimal.Truncate(number) || number < int.MinValue || number > int.MaxValue) return false;
+            value = (int)number;
+            return true;
+        }
+
         private Dictionary<string, int> Headers(XDocument sheet) => Rows(sheet).Where(r => RowNumber(r) == 1)
             .SelectMany(r => r.Elements(Ns + "c")).Where(c => !string.IsNullOrWhiteSpace(Text(c)))
             .ToDictionary(Text, c => Column((string)c.Attribute("r")));
@@ -183,7 +191,7 @@ namespace DesktopCompanion.EditorTools
 
         public bool ContainsId(string type, int id)
         {
-            XDocument sheet = Sheet(type);
+            XDocument sheet = Sheet(type == "ItemData_Equipment_New" ? "ItemData_Equipment" : type);
             return sheet != null && FindRow(sheet, "m_id", id) != null;
         }
 
@@ -219,29 +227,31 @@ namespace DesktopCompanion.EditorTools
         {
             foreach (var change in changes)
             {
-                XDocument sheet = change.After == null ? Sheet(change.Type) : EnsureSheet(change.Type);
+                string sheetName = change.Type == "ItemData_Equipment_New" ? "ItemData_Equipment" : change.Type;
+                XDocument sheet = change.After == null ? Sheet(sheetName) : EnsureSheet(sheetName);
                 if (sheet != null)
                 {
                     XElement row = FindRow(sheet, "m_id", change.Id);
                     if (change.After == null) ClearRow(sheet, row);
                     else WriteItem(sheet, row ?? EmptyRow(sheet, "m_id"), change.After);
-                    m_changedSheets.Add(change.Type);
+                    m_changedSheets.Add(sheetName);
                 }
-                if (change.Type == "ItemData_Equipment") WriteUpgrades(change.Id, change.After?["m_upgradeSteps"] as JArray);
+                if (change.Type is "ItemData_Equipment" or "ItemData_Equipment_New") WriteUpgrades(change.Id, change.After?["m_upgradeSteps"] as JArray);
             }
         }
 
         private void WriteItem(XDocument sheet, XElement row, JObject item)
         {
             var headers = Headers(sheet);
+            if (item.Value<string>("type") is "ItemData_Equipment" or "ItemData_Equipment_New")
+                ClearRetiredEquipmentCells(row, headers);
             // 변환기는 첫 유효 열을 키로 사용한다. 신규 시트도 m_id가 반드시 첫 열이다.
             Put(sheet, row, headers, "m_id", item["m_id"]);
             Put(sheet, row, headers, "m_name", item["m_name"]);
             foreach (JProperty property in item.Properties())
             {
                 string name = property.Name; JToken value = property.Value;
-                if (name is "type" or "m_id" or "m_name" or "m_upgradeSteps") continue;
-                if (name == "m_baseModifiers") { PutModifiers(sheet, row, headers, value as JArray, name); continue; }
+                if (name is "type" or "m_id" or "m_name" or "m_upgradeSteps" || GameDataAuthoringSession.IsRetiredStatField(name)) continue;
                 if (value is JObject reference && reference["id"] != null)
                     Put(sheet, row, headers, name + "_id", reference["id"]);
                 else if (name is "m_aquariumMaterial" or "m_itemFish") Put(sheet, row, headers, name + "_id", null);
@@ -251,16 +261,18 @@ namespace DesktopCompanion.EditorTools
             }
         }
 
-        private void PutModifiers(XDocument sheet, XElement row, Dictionary<string, int> headers, JArray mods, string compactColumn)
+        // 과거 원본을 선택해도 편집한 행의 폐기 값이 다시 변환되지 않게 비운다.
+        // 열 삭제/이동은 하지 않으며, 다른 행과 표시 수식의 참조 좌표는 유지한다.
+        private void ClearRetiredEquipmentCells(XElement row, Dictionary<string, int> headers)
         {
-            string[] stats = Enum.GetNames(typeof(PlayerStat));
-            bool duplicate = mods != null && mods.OfType<JObject>().GroupBy(x => x.Value<string>("m_stat")).Any(g => g.Count() > 1);
-            foreach (string stat in stats)
-            {
-                JObject modifier = duplicate ? null : mods?.OfType<JObject>().FirstOrDefault(x => x.Value<string>("m_stat") == stat);
-                Put(sheet, row, headers, stat, modifier == null ? null : new JValue($"{modifier.Value<string>("m_operation")}:{Number(modifier["m_value"])}"));
-            }
-            Put(sheet, row, headers, compactColumn, duplicate ? new JValue(Compact(compactColumn, mods)) : null);
+            foreach (string name in GameDataAuthoringSession.RetiredEquipmentColumns)
+                if (headers.TryGetValue(name, out int column))
+                {
+                    XElement cell = Cell(row, column);
+                    if (cell == null) continue;
+                    cell.Elements().Remove();
+                    cell.Attribute("t")?.Remove();
+                }
         }
 
         private void WriteUpgrades(int equipmentId, JArray steps)
@@ -270,12 +282,12 @@ namespace DesktopCompanion.EditorTools
             sheet ??= EnsureSheet("EquipmentUpgrades");
             var headers = Headers(sheet);
             var old = headers.TryGetValue("equipment_id", out int parentColumn)
-                ? Rows(sheet).Where(r => RowNumber(r) >= 3 && Text(Cell(r, parentColumn)) == equipmentId.ToString(CultureInfo.InvariantCulture)).ToList()
+                ? Rows(sheet).Where(r => RowNumber(r) >= 3 && TryInteger(Cell(r, parentColumn), out int parentId) && parentId == equipmentId).ToList()
                 : new List<XElement>();
             var byLevel = new Dictionary<int, XElement>();
             foreach (XElement row in old)
             {
-                int level = headers.TryGetValue("level", out int column) && int.TryParse(Text(Cell(row, column)), out int parsed) ? parsed : 0;
+                int level = headers.TryGetValue("level", out int column) && TryInteger(Cell(row, column), out int parsed) ? parsed : 0;
                 if (!byLevel.TryAdd(level, row)) throw new InvalidDataException($"EquipmentUpgrades: {equipmentId}의 {level}강 행이 중복입니다.");
             }
             int count = steps?.Count ?? 0;
@@ -287,7 +299,7 @@ namespace DesktopCompanion.EditorTools
                 Put(sheet, row, headers, "row_key", $"{equipmentId}_{i + 1}");
                 Put(sheet, row, headers, "equipment_id", equipmentId); Put(sheet, row, headers, "level", i + 1);
                 Put(sheet, row, headers, "m_goldCost", step["m_goldCost"] ?? new JValue(0));
-                PutModifiers(sheet, row, headers, step["m_modifiers"] as JArray, "m_modifiers");
+                ClearRetiredEquipmentCells(row, headers);
                 Put(sheet, row, headers, "m_materialCosts", Compact("m_materialCosts", step["m_materialCosts"] as JArray));
             }
             m_changedSheets.Add("EquipmentUpgrades");
@@ -298,10 +310,10 @@ namespace DesktopCompanion.EditorTools
         private static string Compact(string name, JArray array)
         {
             if (array == null) return "";
+            if (name == "m_mountingAreas") return string.Join(",",array.Values<string>());
             return string.Join(";", array.Select(value => name switch
             {
                 "m_qualityThresholds" => Number(value),
-                "m_baseModifiers" or "m_modifiers" => $"{value.Value<string>("m_stat")}:{value.Value<string>("m_operation")}:{Number(value["m_value"])}",
                 "m_materialCosts" => $"{value["m_material"]?.Value<int>("id")}:{value.Value<int>("m_count")}",
                 "m_drops" => $"{value["m_item"]?.Value<string>("type")}:{value["m_item"]?.Value<int>("id")}:{value.Value<int>("m_count")}:{Number(value["m_probability"])}",
                 _ => throw new InvalidDataException($"시트 역변환을 지원하지 않는 배열: {name}")

@@ -16,7 +16,7 @@ namespace DesktopCompanion.EditorTools
     public sealed class GameDataEditorWindow : EditorWindow
     {
         private const string PathPref = "DesktopCompanion.GameDataAuthoring.XlsxPath";
-        private static readonly string[] TypeLabels = { "물고기 아이템", "낚시 물고기", "장비", "재료", "상점목록" };
+        private static readonly string[] TypeLabels = { "물고기 아이템", "낚시 물고기", "기존 장비", "재료", "상점목록", "장비", "보조옵션" };
         [SerializeField] private string m_workbookPath;
         [SerializeField] private string m_draft;
         [SerializeField] private int m_typeIndex;
@@ -65,6 +65,11 @@ namespace DesktopCompanion.EditorTools
                     m_workbookPath = GUILayout.TextField(m_workbookPath ?? "", EditorStyles.toolbarTextField, GUILayout.MinWidth(80), GUILayout.ExpandWidth(true));
                 if (GUILayout.Button("파일 선택", EditorStyles.toolbarButton, GUILayout.Width(70))) ChooseWorkbook();
                 if (GUILayout.Button(m_session == null ? "불러오기" : "다시 불러오기", EditorStyles.toolbarButton, GUILayout.Width(95))) Reload();
+                using (new EditorGUI.DisabledScope(m_session == null || EditorApplication.isPlayingOrWillChangePlaymode))
+                    if (GUILayout.Button("장비 시트 가져오기",EditorStyles.toolbarButton,GUILayout.Width(125)))
+                        Run(() => { m_session.ImportEquipmentSheets(); RebuildInstances(); SyncDraft(); });
+                using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+                    if (GUILayout.Button("장비 공통 규칙",EditorStyles.toolbarButton,GUILayout.Width(100))) EquipmentCommonSettingsEditor.Open();
             }
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
@@ -261,7 +266,8 @@ namespace DesktopCompanion.EditorTools
                 new[] { "장비", "재료", "소모품" }, new[] { (int)ItemType.Equipment, (int)ItemType.Materials, (int)ItemType.Consumables });
             if (oldType != nextType) { itemType.intValue = nextType; baseId.intValue = 0; }
             string type = "ItemData_" + itemType.enumNames[itemType.enumValueIndex];
-            GameData[] options = m_instances.Where(x => x.Key.type == type).Select(x => x.Value).OrderBy(x => x.ID).ToArray();
+            GameData[] options = m_instances.Where(x => x.Key.type == type || (type == "ItemData_Equipment" && x.Key.type == "ItemData_Equipment_New"))
+                .GroupBy(x => x.Key.id).Select(g => g.OrderByDescending(x => x.Key.type == "ItemData_Equipment_New").First().Value).OrderBy(x => x.ID).ToArray();
             string[] labels = new[] { "선택 안 됨" }.Concat(options.Select(x => $"{x.ID}  {x.Name}")).ToArray();
             int current = Array.FindIndex(options, x => x.ID == baseId.intValue) + 1;
             int next = EditorGUILayout.Popup("판매 아이템", current, labels);
@@ -310,6 +316,7 @@ namespace DesktopCompanion.EditorTools
         {
             JObject item = m_session.Find(data.GetType().Name, data.ID);
             item.Merge(GameDataAuthoringSession.Serialize(data), new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace, MergeNullValueHandling = MergeNullValueHandling.Merge });
+            GameDataAuthoringSession.RemoveRetiredEquipmentFields(item);
             data.name = $"{data.ID} {data.Name}"; SyncDraft();
         }
 
@@ -364,10 +371,14 @@ namespace DesktopCompanion.EditorTools
         {
             "m_id" => "ID (자동 배정)", "m_name" => "이름", "m_assetKey" => "에셋 키 베이스 (빈칸 = 기본 규약)",
             "m_type" => "아이템 종류", "m_tier" => "티어", "m_basePrice" => "판매 기준가", "m_description" => "설명",
-            "m_rarity" => "등급", "m_mountingArea" => "장비 부위", "m_baseModifiers" => "기본 스탯 효과",
-            "m_upgradeSteps" => "강화 단계", "m_modifiers" => "스탯 효과", "m_goldCost" => "골드 비용",
-            "m_materialCosts" => "재료 비용", "m_material" => "재료", "m_count" => "수량", "m_stat" => "스탯",
-            "m_operation" => "연산", "m_value" => "값", "m_aquariumMaterial" => "수족관 생산 재료",
+            "m_rarity" => "등급", "m_mountingArea" => "장비 부위",
+            "m_upgradeSteps" => "강화 비용 단계", "m_goldCost" => "골드 비용",
+            "m_materialCosts" => "재료 비용", "m_material" => "재료", "m_count" => "수량",
+            "m_mainStat" => "주스탯 종류", "m_mainMin" => "주스탯 최솟값", "m_mainMax" => "주스탯 최댓값",
+            "m_stat" => "효과 대상", "m_operation" => "연산 (Multiply는 퍼센트 증가)",
+            "m_min" => "최소 수치 (Multiply: 5 = 5%)", "m_max" => "최대 수치",
+            "m_mountingAreas" => "허용 부위", "m_weight" => "추첨 가중치",
+            "m_aquariumMaterial" => "수족관 생산 재료",
             "m_aquariumProduceTime" => "생산 주기 (초)", "m_aquariumDecreaseCount" => "성급당 주기 감소량",
             "m_aquariumCapacity" => "수족관 수용량 비용", "m_aquariumProduceAmount" => "생산 포인트",
             "m_aquariumRequiredPoints" => "재료 1개 생산 필요 포인트", "m_star" => "성급", "m_size" => "크기",

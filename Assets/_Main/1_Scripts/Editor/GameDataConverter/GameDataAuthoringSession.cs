@@ -11,6 +11,7 @@ using DesktopCompanion.Data;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 using UnityEngine;
 
 namespace DesktopCompanion.EditorTools
@@ -20,7 +21,19 @@ namespace DesktopCompanion.EditorTools
     {
         internal static readonly string[] EditableTypes =
         {
-            "ItemData_Fish", "BattleFishData", "ItemData_Equipment", "ItemData_Materials", "ShopProducts"
+            "ItemData_Fish", "BattleFishData", "ItemData_Equipment", "ItemData_Materials", "ShopProducts",
+            "ItemData_Equipment_New", "EquipmentOptionPool"
+        };
+
+        // 구 시트의 폐기 열을 무시/정리하는 이름 목록이다. 런타임 구 스탯 enum에는 의존하지 않는다.
+        internal static readonly string[] RetiredEquipmentColumns =
+        {
+            "m_baseModifiers", "m_modifiers", "m_attackMainStat", "#modifiers",
+            "m_mainValueRuleId", "m_optionGroupId", "m_rarityGroupId", "m_mainStep", "m_mainDistribution", "m_mainWeightGroupId",
+            "DamagePerClick", "ManualDamagePerHitMultiply", "BattleTimeVariable", "CriticalChance",
+            "CriticalMultiply", "AutoBattleCooltime", "AutoSpeedPerTime", "AutoDamagePerHitMultiply",
+            "MapMovementSpeedPerTime", "InventorySize", "ProbabilityAtFishSize", "ProbabilityAtFishRarity",
+            "GoldGettingMultiply"
         };
 
         internal sealed class Change
@@ -43,26 +56,58 @@ namespace DesktopCompanion.EditorTools
             if (!File.Exists(workbookPath)) throw new FileNotFoundException("원본 xlsx를 선택하세요.", workbookPath);
             // ZIP 구조도 열 때 검사한다. 런타임 JSON이 있으면 최신 값을 우선한다.
             using (var workbook = new GameDataWorkbook(workbookPath)) { }
+            var workbookRows = XlsxSheetReader.Read(workbookPath);
+            var workbookIssues = EquipmentSheetValidator.ValidateRows(workbookRows);
+            if (workbookIssues.Count > 0) throw new InvalidDataException(string.Join("\n", workbookIssues));
             JToken source = File.Exists(jsonPath) ? JToken.Parse(File.ReadAllText(jsonPath)) : null;
             JArray items = source as JArray;
-            if (source is JObject external) items = ExternalSheetNormalizer.Normalize(external, GameDataTypes.BuildTypeMap());
+            if (source is JObject external) items = NormalizeSheets(external);
             if (source != null && items == null) throw new InvalidDataException("GameData.json의 루트는 배열 또는 시트맵이어야 합니다.");
             if (items == null)
             {
                 var sheets = XlsxSheetReader.Read(workbookPath);
                 if (XlsxSheetReader.StaleFormulaCells.Any(x => sheets.TryGetValue(x.sheet, out var rows) &&
                     rows.TryGetValue(1, out var headers) && headers.TryGetValue(x.column, out var h) &&
-                    h is string header && !header.StartsWith("#") && GameDataTypes.BuildTypeMap().ContainsKey(x.sheet)))
+                    h is string header && !header.StartsWith("#") && !IsRetiredEquipmentColumn(x.sheet, header)
+                    && GameDataTypes.BuildTypeMap().ContainsKey(x.sheet)))
                     throw new InvalidDataException("변환 대상 수식의 캐시가 없습니다. Excel에서 저장한 뒤 다시 여세요.");
-                items = ExternalSheetNormalizer.Normalize(GameDataConverter.BuildExternalShape(sheets), GameDataTypes.BuildTypeMap());
+                items = NormalizeSheets(GameDataConverter.BuildExternalShape(sheets));
+            }
+            JArray baseline = (JArray)items.DeepClone();
+            // 기존 JSON과 미편집 데이터는 보존하면서 새 규격 시트에만 있는 정의를 초안으로 가져온다.
+            if (source != null)
+            {
+                var imported = NormalizeSheets(GameDataConverter.BuildExternalShape(XlsxSheetReader.Read(workbookPath)));
+                foreach (var item in imported.OfType<JObject>().Where(x => IsNewEquipmentType(x.Value<string>("type"))))
+                    if (!items.OfType<JObject>().Any(x => Key(x) == Key(item))) items.Add(item.DeepClone());
             }
             Index(items); // 중복 데이터는 조용히 덮어쓰지 않는다.
             return new GameDataAuthoringSession
             {
                 WorkbookPath = Path.GetFullPath(workbookPath), JsonPath = Path.GetFullPath(jsonPath),
                 WorkbookHash = Hash(workbookPath), JsonHash = Hash(jsonPath),
-                Baseline = (JArray)items.DeepClone(), Items = (JArray)items.DeepClone()
+                Baseline = baseline, Items = (JArray)items.DeepClone()
             };
+        }
+
+        private static bool IsNewEquipmentType(string type) => type is "ItemData_Equipment_New" or "EquipmentOptionPool";
+
+        public void ImportEquipmentSheets()
+        {
+            if (Hash(JsonPath) != JsonHash) throw new IOException("JSON이 외부에서 변경됐습니다. 다시 불러온 뒤 가져오세요.");
+            string importedHash = Hash(WorkbookPath);
+            var sheets = XlsxSheetReader.Read(WorkbookPath);
+            var rowIssues = EquipmentSheetValidator.ValidateRows(sheets);
+            if (rowIssues.Count > 0) throw new InvalidDataException(string.Join("\n",rowIssues));
+            var imported = NormalizeSheets(GameDataConverter.BuildExternalShape(sheets));
+            foreach (var item in imported.OfType<JObject>().Where(x => IsNewEquipmentType(x.Value<string>("type"))))
+            {
+                JObject current = Find(item.Value<string>("type"),item.Value<int>("m_id"));
+                if (current == null) Items.Add(item.DeepClone());
+                else current.Replace(item.DeepClone());
+            }
+            if (Hash(WorkbookPath) != importedHash) throw new IOException("가져오는 중 xlsx가 변경됐습니다. 다시 가져오세요.");
+            WorkbookHash = importedHash;
         }
 
         public string SaveDraft() => new JObject
@@ -99,9 +144,9 @@ namespace DesktopCompanion.EditorTools
             int start = type switch
             {
                 "ItemData_Fish" => 100001, "ItemData_Equipment" => 200001, "ItemData_Materials" => 300001,
-                "BattleFishData" => 500001, "ShopProducts" => 1000001, _ => throw new InvalidOperationException()
+                "BattleFishData" => 500001, "ShopProducts" => 1000001, "ItemData_Equipment_New" => 200001, "EquipmentOptionPool" => 900001, _ => throw new InvalidOperationException()
             };
-            int id = Items.Concat(Baseline).OfType<JObject>().Where(x => x.Value<string>("type") == type)
+            int id = Items.Concat(Baseline).OfType<JObject>().Where(x => x.Value<string>("type") == type || (type == "ItemData_Equipment_New" && x.Value<string>("type") == "ItemData_Equipment"))
                 .Select(x => x.Value<int>("m_id")).DefaultIfEmpty(start - 1).Max() + 1;
             // 시트에만 존재하는 ID도 재사용하지 않는다.
             using (var workbook = new GameDataWorkbook(WorkbookPath))
@@ -113,7 +158,10 @@ namespace DesktopCompanion.EditorTools
                 try { item = Serialize(instance); }
                 finally { UnityEngine.Object.DestroyImmediate(instance); }
                 item["m_name"] = "신규 데이터";
-                if (type.StartsWith("ItemData_")) { item["m_type"] = type.Substring("ItemData_".Length); item["m_tier"] = 1; }
+                if (type.StartsWith("ItemData_")) { item["m_type"] = type.Substring("ItemData_".Length).Replace("_New", ""); item["m_tier"] = 1; }
+                if (type == "ItemData_Equipment_New") { item["m_mainStat"]="Str"; item["m_mainMin"]=0; item["m_mainMax"]=100; }
+                if (type == "EquipmentOptionPool") { item["m_stat"]="Str"; item["m_operation"]="Add";
+                    item["m_min"]=1; item["m_max"]=5; item["m_mountingAreas"]=new JArray("FishingRod"); item["m_weight"]=1; }
                 if (type == "BattleFishData")
                 {
                     item["m_maxHp"] = 100; item["m_minSize"] = 1; item["m_maxSize"] = 5;
@@ -130,6 +178,8 @@ namespace DesktopCompanion.EditorTools
                     item["m_assetKey"] = $"{type}_{copy.Value<int>("m_id")}";
             }
             item["m_id"] = id;
+            if (type == "ItemData_Equipment_New" && copy == null) item["m_assetKey"] = $"ItemData_Equipment_{id}";
+            RemoveRetiredEquipmentFields(item);
             Items.Add(item);
             return item;
         }
@@ -140,7 +190,7 @@ namespace DesktopCompanion.EditorTools
             foreach (JObject item in Items.OfType<JObject>())
             {
                 if (Key(item) == (type, id)) continue;
-                if (References(item).Contains((type, id))) result.Add($"{item.Value<string>("type")}#{item.Value<int>("m_id")} {item.Value<string>("m_name")}");
+                if (References(item).Any(r => r.id == id && (r.type == type || (type == "ItemData_Equipment_New" && r.type == "ItemData_Equipment")))) result.Add($"{item.Value<string>("type")}#{item.Value<int>("m_id")} {item.Value<string>("m_name")}");
             }
             return result;
         }
@@ -158,6 +208,9 @@ namespace DesktopCompanion.EditorTools
             Dictionary<(string type, int id), JObject> index;
             try { index = Index(Items); }
             catch (Exception e) { errors.Add(e.Message); return errors; }
+            // 구 데이터는 읽기 기준으로만 보존한다. 편집/복제한 장비에는 폐기한 효과를 다시 저장하지 않는다.
+            foreach (Change change in Changes())
+                if (change.After != null) RemoveRetiredEquipmentFields(change.After);
             foreach (Change change in Changes())
             {
                 JObject item = change.After;
@@ -170,8 +223,8 @@ namespace DesktopCompanion.EditorTools
                 if (change.Id <= 0) errors.Add($"{context}: ID는 양수여야 합니다.");
                 if (string.IsNullOrWhiteSpace(item.Value<string>("m_name"))) errors.Add($"{context}: 이름이 비어 있습니다.");
                 foreach (var reference in References(item))
-                    if (!index.ContainsKey(reference)) errors.Add($"{context}: 참조 대상 {reference.type}#{reference.id}가 없습니다.");
-                if (change.Type.StartsWith("ItemData_") && item.Value<string>("m_type") != change.Type.Substring(9))
+                    if (!index.ContainsKey(reference) && !(reference.type == "ItemData_Equipment" && index.ContainsKey(("ItemData_Equipment_New",reference.id)))) errors.Add($"{context}: 참조 대상 {reference.type}#{reference.id}가 없습니다.");
+                if (change.Type.StartsWith("ItemData_") && item.Value<string>("m_type") != change.Type.Substring(9).Replace("_New", ""))
                     errors.Add($"{context}: 아이템 종류가 데이터 타입과 다릅니다.");
                 foreach (string name in new[] { "m_basePrice", "m_price", "m_tier", "m_aquariumProduceTime", "m_aquariumCapacity", "m_aquariumProduceAmount" })
                     if (item[name] != null && item.Value<double?>(name) < 0) errors.Add($"{context}: {name}은 음수일 수 없습니다.");
@@ -192,10 +245,6 @@ namespace DesktopCompanion.EditorTools
                 foreach (JValue scalar in item.Descendants().OfType<JValue>())
                     if (scalar.Type == JTokenType.Float && (double.IsNaN(scalar.Value<double>()) || double.IsInfinity(scalar.Value<double>())))
                         errors.Add($"{context}: 유한한 숫자만 입력할 수 있습니다.");
-                foreach (JObject modifier in item.Descendants().OfType<JObject>().Where(x => x["m_stat"] != null))
-                    if (!Enum.TryParse(modifier.Value<string>("m_stat"), out PlayerStat stat) || !Enum.IsDefined(typeof(PlayerStat), stat) ||
-                        !Enum.TryParse(modifier.Value<string>("m_operation"), out ModifierOperation operation) || !Enum.IsDefined(typeof(ModifierOperation), operation))
-                        errors.Add($"{context}: 스탯/연산을 지정하세요.");
                 foreach (JObject cost in item.Descendants().OfType<JObject>().Where(x => x["m_count"] != null))
                 {
                     if (cost.Value<int>("m_count") <= 0) errors.Add($"{context}: 재료/드롭 수량은 1 이상이어야 합니다.");
@@ -210,6 +259,7 @@ namespace DesktopCompanion.EditorTools
                         .GroupBy(x => (x["m_material"].Value<string>("type"), x["m_material"].Value<int>("id"))).Any(g => g.Count() > 1))
                         errors.Add($"{context}: 같은 강화 재료를 여러 행에 넣을 수 없습니다. 한 행에 수량을 합치세요.");
             }
+            errors.AddRange(EquipmentSheetValidator.ValidateItems(Items));
             return errors.Distinct().ToList();
         }
 
@@ -313,12 +363,13 @@ namespace DesktopCompanion.EditorTools
                 hierarchy.Push(current);
             foreach (Type current in hierarchy)
                 foreach (FieldInfo field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                    if (!field.IsStatic && !field.IsNotSerialized && (field.IsPublic || field.IsDefined(typeof(SerializeField), true))) yield return field;
+                    if (!field.IsStatic && !field.IsNotSerialized && !IsRetiredStatField(field.Name)
+                        && (field.IsPublic || field.IsDefined(typeof(SerializeField), true))) yield return field;
         }
 
         public static JsonSerializerSettings Settings(Func<string, int, GameData> resolver = null) => new()
         {
-            ContractResolver = new SerializeFieldContractResolver(),
+            ContractResolver = new AuthoringContractResolver(),
             Converters = { new GameDataRefConverter(resolver), new StringEnumConverter() }
         };
 
@@ -332,6 +383,38 @@ namespace DesktopCompanion.EditorTools
                 result[field.Name] = value == null ? JValue.CreateNull() : JToken.FromObject(value, serializer);
             }
             return result;
+        }
+
+        internal static bool IsRetiredStatField(string name)
+            => name is "m_baseModifiers" or "m_modifiers" or "m_attackMainStat";
+
+        private static bool IsRetiredEquipmentColumn(string sheet, string column)
+            => (sheet is "ItemData_Equipment" or "ItemData_Equipment_New" or "EquipmentUpgrades")
+                && RetiredEquipmentColumns.Contains(column);
+
+        private static JArray NormalizeSheets(JObject external)
+        {
+            // 공유 런타임 변환기에 전달하기 전에 구 장비 효과를 걷어내므로 읽기 경로에서도 재조립하지 않는다.
+            foreach (string sheet in new[] { "ItemData_Equipment", "ItemData_Equipment_New", "EquipmentUpgrades" })
+                if (external[sheet] is JObject rows)
+                    foreach (JObject row in rows.Properties().Select(p => p.Value).OfType<JObject>())
+                        foreach (string column in RetiredEquipmentColumns) row.Remove(column);
+            return ExternalSheetNormalizer.Normalize(external, GameDataTypes.BuildTypeMap());
+        }
+
+        internal static void RemoveRetiredEquipmentFields(JObject item)
+        {
+            if (item.Value<string>("type") is not ("ItemData_Equipment" or "ItemData_Equipment_New")) return;
+            foreach (string column in RetiredEquipmentColumns) item.Remove(column);
+            if (item["m_upgradeSteps"] is JArray steps)
+                foreach (JObject step in steps.OfType<JObject>())
+                    foreach (string column in RetiredEquipmentColumns) step.Remove(column);
+        }
+
+        private sealed class AuthoringContractResolver : SerializeFieldContractResolver
+        {
+            protected override IList<JsonProperty> CreateProperties(Type type, MemberSerialization memberSerialization)
+                => base.CreateProperties(type, memberSerialization).Where(p => !IsRetiredStatField(p.PropertyName)).ToList();
         }
 
         public static string Hash(string path)
