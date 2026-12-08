@@ -281,7 +281,7 @@ namespace DesktopCompanion.EditorTools
                 var sheets = XlsxSheetReader.Read(path);
                 Check(sheets.ContainsKey("EquipmentOptionPool") && sheets.ContainsKey("EquipmentFixedProfile") && sheets.ContainsKey("ShopProducts_New") && sheets.ContainsKey("ItemData_Equipment_New"), "신규 탭");
                 Check(EquipmentSheetValidator.ValidateRows(sheets).Count == 0, "장비 행 유효성");
-                var build = typeof(GameDataConverter_New).GetMethod("BuildExternalShape", BindingFlags.NonPublic | BindingFlags.Static);
+                var build = typeof(GameDataConverter).GetMethod("BuildExternalShape", BindingFlags.NonPublic | BindingFlags.Static);
                 var external = (JObject)build.Invoke(null, new object[] { sheets });
                 var normalized = ExternalSheetNormalizer.Normalize(external, GameDataTypes.BuildTypeMap());
                 Check(EquipmentSheetValidator.ValidateItems(normalized).Count == 0, "작성한 시트 변환 검증");

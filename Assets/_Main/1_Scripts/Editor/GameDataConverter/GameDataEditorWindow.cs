@@ -39,7 +39,7 @@ namespace DesktopCompanion.EditorTools
         {
             minSize = new Vector2(850, 600);
             saveChangesMessage = "GameData 편집 내용이 저장되지 않았습니다. xlsx와 JSON에 저장할까요?";
-            m_workbookPath ??= EditorPrefs.GetString(PathPref, Path.GetFullPath(Path.Combine(Application.dataPath, "../Docs/GameData_NewNeoUltraSuper.xlsx")));
+            m_workbookPath ??= EditorPrefs.GetString(PathPref, Path.GetFullPath(Path.Combine(Application.dataPath, "../Docs/GameData.xlsx")));
             if (string.IsNullOrEmpty(m_draft) && File.Exists(RecoveryPath)) m_draft = File.ReadAllText(RecoveryPath);
             if (!string.IsNullOrEmpty(m_draft)) Run(() => { m_session = GameDataAuthoringSession.RestoreDraft(m_draft); RebuildInstances(); SyncDraft(); });
         }

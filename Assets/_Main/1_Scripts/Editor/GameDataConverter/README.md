@@ -4,12 +4,14 @@ Unity 메뉴 `Tools > DesktopCompanion > GameData 편집기`에서 연다.
 
 ## 사용 순서
 
-1. 원본 `Docs/GameData_NewNeoUltraSuper.xlsx`를 선택하고 **불러오기**를 누른다.
+1. 원본 `Docs/GameData.xlsx`를 선택하고 **불러오기**를 누른다.
 2. 물고기 아이템, 낚시 물고기, 장비, 재료, 상점목록 중 종류를 선택한다.
 3. **신규**, **복제**, **삭제** 또는 필드 수정으로 편집한다. ID는 기존 JSON과 시트의 ID를 피해서 자동 배정한다.
 4. **검증**을 누르고 **xlsx + JSON 저장**을 누른다. 저장 내용은 다음 Play부터 적용된다.
 
 Play 중에는 편집과 저장이 잠긴다. 미저장 초안은 `Library/GameDataEditorDraft.json`에 보관하여 스크립트 리로드와 창 재열기 후 복구한다. 다시 불러오거나 창을 닫을 때 변경을 버리기로 선택하면 초안도 제거한다.
+
+원본은 Google Sheets에서 관리한다. 각 멤버가 내려받은 `Docs/GameData.xlsx`는 로컬 사본이며 Git에 포함하지 않는다. 최초 xlsx는 자동 생성하지 않으므로 기존 파일을 준비한 뒤 불러온다. **xlsx + JSON 저장**은 선택한 원본 xlsx를 갱신한다.
 
 ## 데이터 기준과 저장
 

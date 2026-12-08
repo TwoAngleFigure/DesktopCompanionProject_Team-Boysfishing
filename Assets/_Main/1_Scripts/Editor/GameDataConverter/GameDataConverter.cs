@@ -50,8 +50,16 @@ namespace DesktopCompanion.EditorTools
                     return;
                 }
 
+                var equipmentRowIssues = EquipmentSheetValidator.ValidateRows(sheets);
+                if (equipmentRowIssues.Count > 0)
+                    throw new System.InvalidOperationException(string.Join("\n", equipmentRowIssues));
+
                 JObject externalShape = BuildExternalShape(sheets);
                 JArray items = ExternalSheetNormalizer.Normalize(externalShape, typeMap);
+
+                var equipmentIssues = EquipmentSheetValidator.ValidateItems(items);
+                if (equipmentIssues.Count > 0)
+                    throw new System.InvalidOperationException(string.Join("\n", equipmentIssues));
 
                 string json = items.ToString(Formatting.Indented);
 
