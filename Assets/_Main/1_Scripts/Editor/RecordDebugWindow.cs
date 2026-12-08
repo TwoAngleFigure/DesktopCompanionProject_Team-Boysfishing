@@ -158,15 +158,15 @@ namespace DesktopCompanion.EditorTools
             {
                 if (GUILayout.Button("현재 판정"))
                 {
-                    RecordCondition condition = RecordConditions.Parse(m_conditionText, "기록 디버그");
-                    AddLog($"판정 '{m_conditionText}' → {(condition.IsInvalid ? "무효" : RecordConditions.IsMet(condition, m_recordSystem.GetValue).ToString())}");
+                    RecordCondition condition = RecordConditionRule.Parse(m_conditionText, "기록 디버그");
+                    AddLog($"판정 '{m_conditionText}' → {(condition.IsInvalid ? "무효" : RecordConditionRule.IsMet(condition, m_recordSystem.GetValue).ToString())}");
                 }
 
                 if (GUILayout.Button("달성 감시 시작"))
                 {
-                    m_watchedCondition = RecordConditions.Parse(m_conditionText, "기록 디버그");
+                    m_watchedCondition = RecordConditionRule.Parse(m_conditionText, "기록 디버그");
                     m_watchedText = m_conditionText;
-                    AddLog($"감시 시작 '{m_watchedText}' (현재 {RecordConditions.IsMet(m_watchedCondition, m_recordSystem.GetValue)})");
+                    AddLog($"감시 시작 '{m_watchedText}' (현재 {RecordConditionRule.IsMet(m_watchedCondition, m_recordSystem.GetValue)})");
                 }
 
                 if (GUILayout.Button("감시 중지"))
@@ -275,7 +275,7 @@ namespace DesktopCompanion.EditorTools
         {
             AddLog("OnRecordsChanged: " + string.Join(", ", changes.Select(c => $"{c.Key} {c.OldValue}→{c.NewValue}")));
 
-            if (m_watchedCondition != null && RecordConditions.IsAchievedBy(m_watchedCondition, changes, m_recordSystem.GetValue))
+            if (m_watchedCondition != null && RecordConditionRule.IsAchievedBy(m_watchedCondition, changes, m_recordSystem.GetValue))
             {
                 AddLog($"★ 달성: '{m_watchedText}'");
             }

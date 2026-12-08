@@ -46,7 +46,7 @@ namespace DesktopCompanion.Systems
     /// 예: FishCaught>=100 / FishCaught:100001>=5;FishCaught>=50
     /// 비교는 >=만 지원한다. 기록은 증가만 하므로 "이상"만 한 번 달성되면 계속 유지된다.
     /// </summary>
-    public static class RecordConditions
+    public static class RecordConditionRule
     {
         private const string CompareToken = ">=";
 
@@ -61,7 +61,7 @@ namespace DesktopCompanion.Systems
                 return condition;
             }
 
-            Debug.LogError($"[RecordConditions] {context}: {error}");
+            Debug.LogError($"[RecordConditionRule] {context}: {error}");
             return RecordCondition.Invalid;
         }
 
