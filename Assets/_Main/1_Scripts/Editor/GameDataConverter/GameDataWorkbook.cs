@@ -265,8 +265,9 @@ namespace DesktopCompanion.EditorTools
         // 열 삭제/이동은 하지 않으며, 다른 행과 표시 수식의 참조 좌표는 유지한다.
         private void ClearRetiredEquipmentCells(XElement row, Dictionary<string, int> headers)
         {
+            // 표시 전용 # 열의 수식은 데이터 폐기와 관계없이 보존한다.
             foreach (string name in GameDataAuthoringSession.RetiredEquipmentColumns)
-                if (headers.TryGetValue(name, out int column))
+                if (!name.StartsWith("#", StringComparison.Ordinal) && headers.TryGetValue(name, out int column))
                 {
                     XElement cell = Cell(row, column);
                     if (cell == null) continue;
