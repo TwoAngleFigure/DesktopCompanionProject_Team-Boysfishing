@@ -2,23 +2,21 @@ using UnityEngine;
 
 namespace DesktopCompanion.Data
 {
-    /// <summary>EquipmentOptionPool 시트의 한 행. ID 참조와 값은 EquipmentRule에서 검증한다.</summary>
+    /// <summary>보조옵션 정의 한 행. ID/이름은 GameData, 수치는 실제 증가량 또는 퍼센트 포인트다.</summary>
     public sealed class EquipmentOptionPool : GameData
     {
-        [SerializeField] private int m_groupId;
-        [SerializeField] private int m_tier;
-        [SerializeField] private ItemRarity m_rarity;
         [SerializeField] private PlayerStat_New m_stat;
         [SerializeField] private ModifierOperation_New m_operation;
+        [SerializeField] private float m_min;
+        [SerializeField] private float m_max;
+        [SerializeField] private EquipmentMountingArea[] m_mountingAreas;
         [SerializeField] private int m_weight;
-        [SerializeField] private int m_valueRuleId;
 
-        public int GroupId => m_groupId;
-        public int Tier => m_tier;
-        public ItemRarity Rarity => m_rarity;
         public PlayerStat_New Stat => m_stat;
         public ModifierOperation_New Operation => m_operation;
+        public float Min => m_min;
+        public float Max => m_max;
+        public EquipmentMountingArea[] MountingAreas => m_mountingAreas ?? System.Array.Empty<EquipmentMountingArea>();
         public int Weight => m_weight;
-        public int ValueRuleId => m_valueRuleId;
     }
 }

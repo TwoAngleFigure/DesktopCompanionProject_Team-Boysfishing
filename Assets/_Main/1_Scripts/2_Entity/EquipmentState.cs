@@ -13,31 +13,30 @@ namespace DesktopCompanion.Entities
 
     public readonly struct EquipmentOption
     {
+        public int OptionId { get; }
         public PlayerStat_New Stat { get; }
         public ModifierOperation_New Operation { get; }
         public float Value { get; }
-        internal EquipmentOption(PlayerStat_New stat, ModifierOperation_New operation, float value)
-            => (Stat, Operation, Value) = (stat, operation, value);
+        internal EquipmentOption(PlayerStat_New stat, ModifierOperation_New operation, float value, int optionId = 0)
+            => (Stat, Operation, Value, OptionId) = (stat, operation, value, optionId);
     }
 
     /// <summary>생산/복원 검증을 통과한 장비 한 개의 확정값. 강화 단계와 소유자는 포함하지 않는다.</summary>
     public sealed class EquipmentState
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
         public int Version => CurrentVersion;
         public int DataId { get; }
         public ItemRarity Rarity { get; }
         public MainStatValue? Main { get; }
-        public MainStatKind? AttackMainStat { get; }
         public IReadOnlyList<EquipmentOption> Options { get; }
 
         internal EquipmentState(int dataId, ItemRarity rarity, MainStatValue? main,
-            MainStatKind? attackMainStat, IEnumerable<EquipmentOption> options)
+            IEnumerable<EquipmentOption> options)
         {
             DataId = dataId;
             Rarity = rarity;
             Main = main;
-            AttackMainStat = attackMainStat;
             Options = new List<EquipmentOption>(options).AsReadOnly();
         }
     }
@@ -50,7 +49,6 @@ namespace DesktopCompanion.Entities
         public int DataId;
         public string Rarity;
         public MainStatValueSave Main;
-        public string AttackMainStat;
         public List<EquipmentOptionSave> Options;
     }
 
@@ -64,6 +62,7 @@ namespace DesktopCompanion.Entities
     [Serializable]
     public sealed class EquipmentOptionSave
     {
+        public int? OptionId;
         public string Stat;
         public string Operation;
         public float? Value;

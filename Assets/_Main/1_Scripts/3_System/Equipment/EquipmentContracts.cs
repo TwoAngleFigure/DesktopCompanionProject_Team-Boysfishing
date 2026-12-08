@@ -20,12 +20,10 @@ namespace DesktopCompanion.Systems
     public sealed class EquipmentEffects
     {
         public MainStatValue? Main { get; }
-        public MainStatKind? AttackMainStat { get; }
         public IReadOnlyList<StatModifier_New> Modifiers { get; }
         internal EquipmentEffects(EquipmentState state)
         {
             Main = state.Main;
-            AttackMainStat = state.AttackMainStat;
             var modifiers = new List<StatModifier_New>();
             foreach (var option in state.Options)
                 modifiers.Add(new StatModifier_New(option.Stat, option.Operation, option.Value));
