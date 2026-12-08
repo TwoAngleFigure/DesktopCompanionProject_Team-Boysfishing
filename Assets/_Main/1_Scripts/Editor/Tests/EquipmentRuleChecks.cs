@@ -237,12 +237,16 @@ namespace DesktopCompanion.EditorTools
             });
             Test("모든 레어도 옵션 개수 / 가중치 구간 선택", f =>
             {
-                foreach (ItemRarity rarity in new[] { ItemRarity.Normal, ItemRarity.Uncommon, ItemRarity.Rare, ItemRarity.Epic, ItemRarity.Legendary })
+                foreach (var (rarity, expectedCount) in new[]
+                {
+                    (ItemRarity.Normal, 0), (ItemRarity.Uncommon, 1), (ItemRarity.Rare, 2),
+                    (ItemRarity.Epic, 3), (ItemRarity.Legendary, 4)
+                })
                 {
                     Set(f.RareRange, "m_rarity", rarity);
                     Set(f.Pool, "m_rarity", rarity);
                     var state = f.Roll(new SequenceRandom(4));
-                    Check(state.Rarity == rarity && state.Options.Count == (int)rarity, "레어도별 0~4줄");
+                    Check(state.Rarity == rarity && state.Options.Count == expectedCount, "레어도별 0~4줄");
                 }
                 Set(f.RareRange, "m_rarity", ItemRarity.Rare); Set(f.Pool, "m_rarity", ItemRarity.Rare);
                 Set(f.MainRule, "m_distribution", EquipmentValueDistribution.WeightedValues);

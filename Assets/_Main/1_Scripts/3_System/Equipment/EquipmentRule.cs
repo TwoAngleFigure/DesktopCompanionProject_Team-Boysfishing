@@ -186,8 +186,17 @@ namespace DesktopCompanion.Systems
             => EquipmentDataValidator.Validate(source);
 
         internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
-        internal static bool ValidRarity(ItemRarity rarity) => rarity >= ItemRarity.Normal && rarity <= ItemRarity.Legendary;
-        internal static int OptionCount(ItemRarity rarity) => (int)rarity;
+        internal static bool ValidRarity(ItemRarity rarity) => OptionCount(rarity) >= 0;
+        // 레어도의 enum 숫자와 보조 옵션 개수를 분리한다. 미지원 등급은 -1로 구분한다.
+        internal static int OptionCount(ItemRarity rarity) => rarity switch
+        {
+            ItemRarity.Normal => 0,
+            ItemRarity.Uncommon => 1,
+            ItemRarity.Rare => 2,
+            ItemRarity.Epic => 3,
+            ItemRarity.Legendary => 4,
+            _ => -1
+        };
         internal static bool SupportedOption(PlayerStat_New stat, ModifierOperation_New operation)
             => Enum.IsDefined(typeof(PlayerStat_New), stat) && operation == ModifierOperation_New.Add;
         internal static bool HasMain(EquipmentMountingArea area) => area == EquipmentMountingArea.FishingRod
