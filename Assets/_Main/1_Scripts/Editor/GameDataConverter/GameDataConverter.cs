@@ -50,8 +50,16 @@ namespace DesktopCompanion.EditorTools
                     return;
                 }
 
+                var equipmentRowIssues = EquipmentSheetValidator.ValidateRows(sheets);
+                if (equipmentRowIssues.Count > 0)
+                    throw new System.InvalidOperationException(string.Join("\n", equipmentRowIssues));
+
                 JObject externalShape = BuildExternalShape(sheets);
                 JArray items = ExternalSheetNormalizer.Normalize(externalShape, typeMap);
+
+                var equipmentIssues = EquipmentSheetValidator.ValidateItems(items);
+                if (equipmentIssues.Count > 0)
+                    throw new System.InvalidOperationException(string.Join("\n", equipmentIssues));
 
                 string json = items.ToString(Formatting.Indented);
 
@@ -142,7 +150,7 @@ namespace DesktopCompanion.EditorTools
             => header is string name && !string.IsNullOrWhiteSpace(name) && !name.StartsWith("#");
 
         // 시트 데이터 → 외부 포맷 모양 JObject (Normalizer 입력 규약에 맞춤)
-        private static JObject BuildExternalShape(
+        internal static JObject BuildExternalShape(
             Dictionary<string, SortedDictionary<int, Dictionary<int, object>>> sheets)
         {
             var root = new JObject();

@@ -19,6 +19,7 @@ namespace DesktopCompanion.Systems
         private InventorySizeController m_sizeController;
 
         private PlayerSystem m_playerSystem;
+        private PlayerSystem_New m_newPlayerSystem;
         private ShopSystem m_shopSystem;
 
         public event Action OnInventoryChanged;
@@ -42,6 +43,7 @@ namespace DesktopCompanion.Systems
         public override void PostInitialize()
         {
             m_playerSystem = SystemManager.GetSystem<PlayerSystem>();
+            m_newPlayerSystem = SystemManager.GetSystem<PlayerSystem_New>();
             m_shopSystem = SystemManager.GetSystem<ShopSystem>();
 
             int fishInventorySize = GetCurrentInventorySize();
@@ -64,6 +66,7 @@ namespace DesktopCompanion.Systems
             {
                 m_playerSystem.OnStatChanged += HandlePlayerStatChanged;
             }
+            if (m_newPlayerSystem != null) m_newPlayerSystem.OnStatChanged += HandlePlayerStatChanged;
 
             LogDebug($"PostInitialize complete. fishSlots: {fishInventorySize}, equipmentSlots: {equipmentInventorySize}, materialSlots: {materialInventorySize}");
         }
@@ -320,13 +323,13 @@ namespace DesktopCompanion.Systems
 
         private int GetCurrentInventorySize()
         {
-            if (m_playerSystem == null)
+            if (m_playerSystem == null && m_newPlayerSystem == null)
             {
                 LogWarning($"PlayerSystem not found. fallback slot size: {FallbackInventorySize}");
                 return FallbackInventorySize;
             }
 
-            int size = m_playerSystem.BaseInventorySize;
+            int size = m_newPlayerSystem != null ? m_newPlayerSystem.InventorySize : m_playerSystem.BaseInventorySize;
 
             if (size <= 0)
             {

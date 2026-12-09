@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -82,9 +83,12 @@ namespace DesktopCompanion.Core
                         continue;
                     }
 
-                    JObject item = NormalizeItem(sheetName, sheetType, id, row);
+                    string itemType = sheetName == "ItemData_Equipment" && row["m_mainStat"] != null
+                        && !string.IsNullOrWhiteSpace(row["m_mainStat"].ToString()) ? "ItemData_Equipment_New" : sheetName;
+                    Type itemClass = typeMap[itemType];
+                    JObject item = NormalizeItem(itemType, itemClass, id, row);
                     items.Add(item);
-                    index[(sheetName, id)] = item;
+                    index[(itemType, id)] = item;
                 }
             }
 
@@ -131,6 +135,11 @@ namespace DesktopCompanion.Core
                         break;
                     case "m_drops":
                         SetIfNotNull(item, name, ParseItemDrops(value, typeName, id));
+                        break;
+                    case "m_mountingAreas":
+                        if (value is JArray areas) item[name] = areas.DeepClone();
+                        else item[name] = new JArray((value?.ToString() ?? "").Split(',')
+                            .Select(x => x.Trim()).Where(x => x.Length > 0));
                         break;
                     case "m_qualityThresholds":
                         SetIfNotNull(item, name, ParseFloats(value, typeName, id));
@@ -220,7 +229,8 @@ namespace DesktopCompanion.Core
                     }
                 }
 
-                if (!index.TryGetValue(("ItemData_Equipment", equipmentId), out JObject item))
+                if (!index.TryGetValue(("ItemData_Equipment_New", equipmentId), out JObject item)
+                    && !index.TryGetValue(("ItemData_Equipment", equipmentId), out item))
                 {
                     Debug.LogError($"[ExternalSheetNormalizer] EquipmentUpgrades: 대상 장비 없음 id={equipmentId}");
                     continue;
@@ -228,6 +238,7 @@ namespace DesktopCompanion.Core
                 var array = new JArray();
                 foreach ((_, JObject step) in steps)
                 {
+                    if (item.Value<string>("type") == "ItemData_Equipment_New") step.Remove("m_modifiers");
                     array.Add(step);
                 }
                 item["m_upgradeSteps"] = array;

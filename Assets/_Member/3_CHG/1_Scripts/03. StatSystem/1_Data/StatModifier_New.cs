@@ -22,17 +22,20 @@ namespace DesktopCompanion.Data
         HookingTiming = 21,
         SizeModifier = 22,
         RarityProbability = 23,
+        Str = 24,
+        Tec = 25,
+        Luk = 26,
     }
 
     public enum ModifierOperation_New
     {
         Add,        // 합연산
-        Multiply,   // 규칙 미정: 현재 계산에서는 경고 후 제외
+        Multiply,   // 퍼센트 증가량: 5는 5%, 같은 대상끼리 합산 후 한 번 적용
     }
 
     /// <summary>
     /// 플레이어 스탯 변경 정의. "어떤 스탯을, 어떻게, 얼마나".
-    /// 연산 규칙은 StatSystem에서 처리한다. Multiply 규칙 연결은 후속 작업이다.
+    /// 연산 규칙은 StatSystem에서 처리한다. 같은 대상의 Add 합과 Multiply 퍼센트 합을 계산한다.
     /// </summary>
     [System.Serializable]
     public class StatModifier_New

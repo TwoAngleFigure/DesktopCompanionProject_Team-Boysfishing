@@ -34,6 +34,8 @@ namespace DesktopCompanion.Systems
                 case ModifierOperation.Multiply: operation = ModifierOperation_New.Multiply; break;
                 default: return false;
             }
+            // Legacy Multiply stores a factor (1.2), new options store percentage points (20).
+            if (operation == ModifierOperation_New.Multiply) value = (value - 1f) * 100f;
             result = new StatModifier_New(stat, operation, value);
             return true;
         }

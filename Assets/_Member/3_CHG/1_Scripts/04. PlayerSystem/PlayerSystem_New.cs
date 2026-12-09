@@ -22,6 +22,9 @@ namespace DesktopCompanion.Systems
         public event Action<EntityHandle> OnStatChanged;
         public event Action<EntityHandle> OnEquipmentChanged;
 
+        public float Str => m_stats.Str;
+        public float Tec => m_stats.Tec;
+        public float Luk => m_stats.Luk;
         public float HealthPoint => m_stats.HealthPoint;
         public float AttackPoint => m_stats.AttackPoint;
         public float FlatAttackPoint => m_stats.FlatAttackPoint;
@@ -145,7 +148,14 @@ namespace DesktopCompanion.Systems
             foreach (var equipped in player.Equipped)
             {
                 Entity entity = EntityManager.Get(equipped.Value);
-                if (entity is Entity_Equipment equipment)
+                if (entity is Entity_Equipment_New current && current.State != null)
+                {
+                    EquipmentRule.TryCaptureState(current.State,out var snapshot,out _);
+                    save.equippedItems.Add(new PlayerSave_New.EquippedItemSave { area = equipped.Key,
+                        handle = equipped.Value.ToString(), dataId = current.DataId, upgradeLevel = current.UpgradeLevel,
+                        quantity = 1, equipmentState = snapshot });
+                }
+                else if (entity is Entity_Equipment equipment)
                 {
                     save.equippedItems.Add(new PlayerSave_New.EquippedItemSave
                     {
@@ -205,7 +215,17 @@ namespace DesktopCompanion.Systems
             foreach (var equipped in save.equippedItems)
             {
                 if (equipped == null || !EntityHandle.TryParse(equipped.handle, out EntityHandle handle) || handle.Value == Guid.Empty) continue;
-                if (equipped.area == EquipmentMountingArea.Bait || equipped.area == EquipmentMountingArea.Groundbait)
+                if (equipped.equipmentState != null)
+                {
+                    var definition = DataManager.GetData<ItemData_Equipment_New>(equipped.dataId);
+                    if (definition == null || definition.MountingArea != equipped.area
+                        || !EquipmentRule.TryRestoreState(definition,equipped.equipmentState,out var snapshot,out _)) continue;
+                    var restored = EntityManager.Restore<ItemData_Equipment_New>(handle,equipped.dataId);
+                    var equipment = EntityManager.Get<Entity_Equipment_New>(restored);
+                    if (equipment == null || !equipment.TryInitializeState(snapshot)) continue;
+                    equipment.SetUpgradeLevel(Math.Max(0,equipped.upgradeLevel)); player.Equip(equipped.area,restored);
+                }
+                else if (equipped.area == EquipmentMountingArea.Bait || equipped.area == EquipmentMountingArea.Groundbait)
                 {
                     EntityHandle restored = EntityManager.Restore<ItemData_Consumables>(handle, equipped.dataId);
                     if (EntityManager.Get(restored) is Entity_Consumables consumable)
@@ -232,6 +252,8 @@ namespace DesktopCompanion.Systems
             var inventory = SystemManager?.GetSystem<InventorySystem>();
             if (player == null || inventory == null) return;
 
+            if (EntityManager.Get(afterEquipHandle) is Entity_Equipment_New equipment
+                && (equipment.State == null || equipment.ItemData.MountingArea != area)) return;
             player.TryGetEquipped(area, out EntityHandle beforeEquipHandle);
             if (beforeEquipHandle.Equals(afterEquipHandle)) return;
             if (afterEquipHandle.Value != Guid.Empty &&

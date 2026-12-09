@@ -5,7 +5,7 @@ namespace DesktopCompanion.Data
     /// <summary>
     /// 플레이어의 "기본값" 정의(G2). 초기/기저 스탯만 담는다.
     /// 현재 라이센스·골드·장착 목록 등 가변 상태는 Entity_Player(세이브 대상) 소관.
-    /// 최종 스탯 = 이 기본값 + 장착 장비/소모품의 StatModifier 합산(PlayerSystem이 재계산, 저장 안 함).
+    /// PlayerSystem이 기본값에 장착 장비/소모품의 Add를 반영한 뒤 Multiply를 적용한다(최종값은 저장 안 함).
     /// </summary>
     [CreateAssetMenu(menuName = "DesktopCompanion/Player")]
     public class PlayerData : GameData

@@ -18,7 +18,7 @@ namespace DesktopCompanion.Systems
                 return true;
             }
 
-            if (entity is Entity_Equipment)
+            if (entity is Entity_Equipment || entity is Entity_Equipment_New)
             {
                 itemType = ItemType.Equipment;
                 return true;
@@ -82,7 +82,7 @@ namespace DesktopCompanion.Systems
                 return amount <= quantity;
             }
 
-            return amount == 1 && (entity is Entity_Fish || entity is Entity_Equipment);
+            return amount == 1 && (entity is Entity_Fish || entity is Entity_Equipment || entity is Entity_Equipment_New);
         }
 
         /// <summary>

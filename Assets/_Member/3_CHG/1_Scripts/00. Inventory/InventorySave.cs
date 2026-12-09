@@ -1,3 +1,4 @@
+using DesktopCompanion.Entities;
 using DesktopCompanion.Data;
 using System;
 using System.Collections.Generic;
@@ -24,6 +25,7 @@ namespace DesktopCompanion.Systems
 
             public float size;
             public ItemQuality quality;
+            public EquipmentStateSave equipmentState;
             public int upgradeLevel;
             public int quantity;
         }
