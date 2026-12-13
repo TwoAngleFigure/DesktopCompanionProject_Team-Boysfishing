@@ -243,7 +243,9 @@ namespace DesktopCompanion.EditorTools
         private void WriteItem(XDocument sheet, XElement row, JObject item)
         {
             var headers = Headers(sheet);
-            if (headers.TryGetValue("m_assetKey", out int assetColumn)) Set(row, assetColumn, null);
+            string type = item.Value<string>("type");
+            foreach (var header in headers.Where(h => GameDataSheetRows.IsLocalOnlyColumn(type, h.Key)))
+                Set(row, header.Value, null);
             if (item.Value<string>("type") is "ItemData_Equipment" or "ItemData_Equipment_New")
                 ClearRetiredEquipmentCells(row, headers);
             // 변환기는 첫 유효 열을 키로 사용한다. 신규 시트도 m_id가 반드시 첫 열이다.
@@ -252,7 +254,7 @@ namespace DesktopCompanion.EditorTools
             foreach (JProperty property in item.Properties())
             {
                 string name = property.Name; JToken value = property.Value;
-                if (name is "type" or "m_id" or "m_name" or "m_upgradeSteps" or "m_assetKey" || GameDataAuthoringSession.IsRetiredStatField(name)) continue;
+                if (name is "type" or "m_id" or "m_name" or "m_upgradeSteps" || GameDataSheetRows.IsLocalOnlyColumn(type, name) || GameDataAuthoringSession.IsRetiredStatField(name)) continue;
                 if (value is JObject reference && reference["id"] != null)
                     Put(sheet, row, headers, name + "_id", reference["id"]);
                 else if (name is "m_aquariumMaterial" or "m_itemFish") Put(sheet, row, headers, name + "_id", null);

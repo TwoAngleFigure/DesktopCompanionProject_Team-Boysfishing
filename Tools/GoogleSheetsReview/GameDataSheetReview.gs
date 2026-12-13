@@ -77,7 +77,7 @@ function doPost(e) {
     const email = member_(session.email);
     let data;
     switch (request.action) {
-      case 'capabilities': data = {partialApproval: 1, assetKeyPolicy: 'localOnly', xlsxSource: 1}; break;
+      case 'capabilities': data = {partialApproval: 1, assetKeyPolicy: 'localOnly', xlsxSource: 1, instanceFieldPolicy: 'inventoryOnly'}; break;
       case 'snapshot': data = snapshot_(); break;
       case 'list': data = proposals_().map(f => JSON.parse(f.getBlob().getDataAsString())).map(p => {
         delete p.baseline; return p;
@@ -122,8 +122,23 @@ function readProposal_(id) {
   const file = files.next();
   return {file: file, value: JSON.parse(file.getBlob().getDataAsString())};
 }
+function localOnlyField_(tab, header) {
+  if (header === 'm_assetKey') return true;
+  const field = String(header).replace(/^m_/, '').toLowerCase();
+  if (String(tab).startsWith('ItemData_')) {
+    if (['handle','dataid','slotindex','quantity','size','star','quality','upgradelevel','equipmentstate','state'].includes(field)) return true;
+    if (['ItemData_Equipment','ItemData_Equipment_New'].includes(tab)) return ['rarity','main','mainvalue','options'].includes(field);
+  }
+  return tab === 'BattleFishData' && ['size','star','quality','currenthp'].includes(field);
+}
+function sheetCells_(change) {
+  const cells = Object.assign({}, change.cells);
+  Object.keys(cells).filter(field => localOnlyField_(change.tab, field)).forEach(field => delete cells[field]);
+  return cells;
+}
 function submit_(request, email) {
   if (!Array.isArray(request.patch) || !request.patch.length || request.patch.length > 500) throw new Error('변경 데이터가 없거나 너무 많습니다.');
+  request.patch = request.patch.map(change => change.cells ? Object.assign({}, change, {cells: sheetCells_(change)}) : change);
   const title = String(request.title || '').trim();
   if (!title || title.length > 200) throw new Error('변경 제목을 1~200자로 작성하세요.');
   const source = snapshot_();
@@ -135,7 +150,7 @@ function submit_(request, email) {
   const proposal = {id: id, title: title, author: email, status: 'pending',
     created: new Date().toISOString(), revision: request.revision, sourceId: source.source.id, patch: request.patch, baseline: source};
   proposal.units = reviewUnits_(proposal);
-  if (!proposal.units.length) throw new Error('시트에 반영할 변경이 없습니다. 리소스 키는 프로젝트에서만 관리합니다.');
+  if (!proposal.units.length) throw new Error('시트에 반영할 변경이 없습니다. 리소스 키와 개체 값은 시트에 저장하지 않습니다.');
   folder.createFile(id + '.json', JSON.stringify(proposal), MimeType.PLAIN_TEXT);
   return proposal;
 }
@@ -163,7 +178,7 @@ function reviewUnits_(proposal) {
       if (JSON.stringify(steps) !== JSON.stringify(after)) units.push({key: prefix + '$steps', tab, id, kind: 'steps', before: steps, after});
       return;
     }
-    const cells = Object.assign({}, change.cells); delete cells.m_assetKey;
+    const cells = sheetCells_(change);
     if (!before) { units.push({key: prefix + '$create', tab, id, kind: 'create', after: cells}); return; }
     Object.keys(cells).filter(field => field !== 'm_id' && !field.startsWith('#')).forEach(field => {
       const old = before[headers.indexOf(field)];
@@ -183,7 +198,7 @@ function selectedPatch_(proposal, accepted) {
     const chosen = units.filter(unit => unit.tab === change.tab && unit.id === Number(change.id) && selected.has(unit.key));
     if (!chosen.length) return;
     if (chosen[0].kind !== 'field') {
-      const copy = JSON.parse(JSON.stringify(change)); if (copy.cells) delete copy.cells.m_assetKey;
+      const copy = JSON.parse(JSON.stringify(change)); if (copy.cells) copy.cells = sheetCells_(copy);
       result.push(copy); return;
     }
     const rows = proposal.baseline.tabs[change.tab], headers = rows[0], idColumn = headers.indexOf('m_id');
@@ -248,9 +263,9 @@ function plan_(snapshot, patch) {
   const tabs = JSON.parse(JSON.stringify(snapshot.tabs));
   function write(tab, r, c, text) {
     const sheet = book.getSheetByName(tab), before = tabs[tab][r][c];
-    if (tabs[tab][0][c] === 'm_assetKey') text = '';
+    if (localOnlyField_(tab, tabs[tab][0][c])) text = '';
     if (String(before == null ? '' : before) === String(text == null ? '' : text)) return;
-    if (tabs[tab][0][c] !== 'm_assetKey' && r < sheet.getMaxRows() && sheet.getRange(r + 1, c + 1).getFormula()) throw new Error(tab + ': 계산 수식 열은 수정할 수 없습니다.');
+    if (!localOnlyField_(tab, tabs[tab][0][c]) && r < sheet.getMaxRows() && sheet.getRange(r + 1, c + 1).getFormula()) throw new Error(tab + ': 계산 수식 열은 수정할 수 없습니다.');
     let value;
     if (text !== '' && text != null) {
       const header = tabs[tab][0][c];
@@ -266,7 +281,7 @@ function plan_(snapshot, patch) {
   function emptyRow(tab, key) {
     const rows = tabs[tab];
     let r = rows.findIndex((row, i) => i >= 2 && String(row[key] || '') === '' &&
-      rows[0].every((h, c) => !h || h === 'm_assetKey' || String(h).startsWith('#') || String(row[c] || '') === ''));
+      rows[0].every((h, c) => !h || localOnlyField_(tab, h) || String(h).startsWith('#') || String(row[c] || '') === ''));
     if (r < 0) {
       r = rows.length; rows.push(rows[0].map(() => ''));
       const sheet = book.getSheetByName(tab);
@@ -306,8 +321,7 @@ function plan_(snapshot, patch) {
       if (c < 0 || h.startsWith('#')) throw new Error('수정할 수 없는 열: ' + h);
       write(tab, r, c, cells[h]);
     });
-    const assetColumn = headers.indexOf('m_assetKey');
-    if (assetColumn >= 0) write(tab, r, assetColumn, '');
+    headers.forEach((header, c) => { if (localOnlyField_(tab, header)) write(tab, r, c, ''); });
   });
   validate_(tabs);
   return requests.concat(Array.from(writes.values()));

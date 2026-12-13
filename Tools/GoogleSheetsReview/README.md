@@ -152,3 +152,5 @@ PNG와 prefab은 Unity 프로젝트 에셋이다. 등록·Addressables 연결 �
 - [고급 Google 서비스 활성화](https://developers.google.com/apps-script/guides/services/advanced)
 - [Google Session 사용자 정보](https://developers.google.com/apps-script/reference/base/session)
 - [Sheets batchUpdate](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate)
+
+아이템 시트에는 정적 정의만 저장한다. 행 복사·로컬 XLSX 내보내기·Google 변경 요청은 공통 규칙으로 개체 값(핸들·슬롯·보유 수량·현재 강화 단계·물고기 크기/성급·추첨된 장비 레어도/주스탯/보조옵션)을 제외한다. 서버도 같은 규칙을 적용하며 편집한 행의 해당 칸을 비운다. 물고기 종의 고정 등급, 낚시 크기 범위·성급 경계값, 장비 주스탯 범위, 강화 비용과 보조옵션 정의는 유지한다. 개체 값은 인벤토리 지급과 save.json에서 관리한다.

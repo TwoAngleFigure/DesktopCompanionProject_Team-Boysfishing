@@ -12,9 +12,25 @@ namespace DesktopCompanion.EditorTools
     {
         internal static string SheetName(string type) => type == "ItemData_Equipment_New" ? "ItemData_Equipment" : type;
 
+        // 아이템 정의 시트에는 인벤토리/추첨 결과를 저장하지 않는다. 타입별 고정 설정과 구분한다.
+        internal static bool IsLocalOnlyColumn(string type, string header)
+        {
+            if (header == "m_assetKey") return true;
+            if (string.IsNullOrEmpty(type) || string.IsNullOrEmpty(header)) return false;
+            string field = (header.StartsWith("m_", StringComparison.Ordinal) ? header.Substring(2) : header).ToLowerInvariant();
+            if (type.StartsWith("ItemData_", StringComparison.Ordinal))
+            {
+                if (field is "handle" or "dataid" or "slotindex" or "quantity" or "size" or "star" or "quality"
+                    or "upgradelevel" or "equipmentstate" or "state") return true;
+                if (type is "ItemData_Equipment" or "ItemData_Equipment_New")
+                    return field is "rarity" or "main" or "mainvalue" or "options";
+            }
+            return type == "BattleFishData" && field is "size" or "star" or "quality" or "currenthp";
+        }
+
         internal static string Cell(JObject item, string header)
         {
-            if (string.IsNullOrEmpty(header) || header == "m_assetKey" || header.StartsWith("#", StringComparison.Ordinal)) return "";
+            if (string.IsNullOrEmpty(header) || IsLocalOnlyColumn(item.Value<string>("type"), header) || header.StartsWith("#", StringComparison.Ordinal)) return "";
             if (GameDataAuthoringSession.RetiredEquipmentColumns.Contains(header) &&
                 item.Value<string>("type") is "ItemData_Equipment" or "ItemData_Equipment_New") return "";
             if (header.EndsWith("_id", StringComparison.Ordinal) && item[header] == null)
@@ -34,7 +50,7 @@ namespace DesktopCompanion.EditorTools
         }
 
         internal static string ClipboardRow(JObject item, IEnumerable<string> headers)
-            => string.Join("\t", headers.Select(h => Quote(h == "m_assetKey" || item.Value<string>("type") == "ItemData_Fish" && h is "m_star" or "m_size" ? "" : Cell(item, h))));
+            => string.Join("\t", headers.Select(h => Quote(Cell(item, h))));
 
         private static string Quote(string text)
         {
@@ -74,7 +90,7 @@ namespace DesktopCompanion.EditorTools
                 var cells = new JObject();
                 if (change.After != null)
                     foreach (string header in headers.Values<string>().Where(x => !string.IsNullOrEmpty(x) && !x.StartsWith("#")))
-                        if (header != "m_upgradeSteps") cells[header] = Cell(change.After, header);
+                        if (header != "m_upgradeSteps" && !IsLocalOnlyColumn(change.Type, header)) cells[header] = Cell(change.After, header);
                 result.Add(new JObject { ["tab"] = tab, ["id"] = change.Id,
                     ["remove"] = change.After == null, ["cells"] = cells });
                 if (change.Type is "ItemData_Equipment" or "ItemData_Equipment_New")
