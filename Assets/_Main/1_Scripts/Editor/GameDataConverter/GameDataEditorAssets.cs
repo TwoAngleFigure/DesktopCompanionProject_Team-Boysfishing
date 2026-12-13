@@ -25,8 +25,7 @@ namespace DesktopCompanion.EditorTools
         {
             var warnings = new List<string>();
             if (data is not ItemData && data is not BattleFishData) return warnings;
-            string[] usages = data is ItemData_Fish ? new[] { AssetUsage.Icon, AssetUsage.Model }
-                : data is BattleFishData ? new[] { AssetUsage.Model } : new[] { AssetUsage.Icon };
+            string[] usages = data is BattleFishData ? new[] { AssetUsage.Model } : new[] { AssetUsage.Icon };
             foreach (string usage in usages)
             {
                 string key = AssetKeys.Of(data, usage);

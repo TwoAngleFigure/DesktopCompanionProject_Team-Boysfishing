@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using DesktopCompanion.Core;
@@ -37,9 +38,20 @@ namespace DesktopCompanion.EditorTools
             }
             return issues;
         }
-        public static IReadOnlyList<string> ValidateItems(JArray items)
+        internal static HashSet<int> MigrationCandidates(JArray items)
+        {
+            bool EmptyOrZero(JToken value) => value == null || string.IsNullOrWhiteSpace(value.ToString())
+                || double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double number) && number == 0;
+            return items.OfType<JObject>().Where(x => x.Value<string>("type") is "ItemData_Equipment" or "ItemData_Equipment_New")
+                .Where(x => string.IsNullOrWhiteSpace(x.Value<string>("m_mainStat")) || x.Value<string>("m_mainStat") == "None")
+                .Where(x => EmptyOrZero(x["m_mainMin"]) && EmptyOrZero(x["m_mainMax"]))
+                .Select(x => x.Value<int>("m_id")).ToHashSet();
+        }
+
+        public static IReadOnlyList<string> ValidateItems(JArray items, IEnumerable<int> migrationIds = null)
         {
             var issues=new List<string>(); var instances=new List<GameData>(); var types=GameDataTypes.BuildTypeMap();
+            var migrating = MigrationCandidates(items); migrating.IntersectWith(migrationIds ?? Array.Empty<int>());
             var settings=new JsonSerializerSettings { ContractResolver=new SerializeFieldContractResolver(),
                 Converters={new StringEnumConverter { AllowIntegerValues=false }} };
             try
@@ -63,8 +75,14 @@ namespace DesktopCompanion.EditorTools
                     }
                     try { JsonConvert.PopulateObject(item.ToString(),instance,settings); }
                     catch(Exception e) { issues.Add($"{name} ID={item["m_id"]}: {e.Message}"); }
+                    if (instance is ItemData_Equipment_New equipment && migrating.Contains(equipment.ID)
+                        && (equipment.Tier <= 0 || !Enum.IsDefined(typeof(EquipmentMountingArea), equipment.MountingArea)))
+                        issues.Add($"{name} ID={equipment.ID}: 이관 중에도 양의 티어와 유효한 부위가 필요합니다.");
                 }
-                issues.AddRange(EquipmentRule.ValidateData(instances).Select(x=>x.ToString()));
+                issues.AddRange(EquipmentRule.ValidateData(instances)
+                    .Where(x => !(x.Sheet == "ItemData_Equipment_New" && migrating.Contains(x.RowId)
+                        && x.Column is "m_tier/m_mountingArea/m_mainStat" or "m_mainMin/m_mainMax" or "m_mountingArea"))
+                    .Select(x=>x.ToString()));
             }
             finally { foreach(var instance in instances) UnityEngine.Object.DestroyImmediate(instance); }
             return issues;

@@ -175,7 +175,7 @@ namespace DesktopCompanion.Systems
 
         internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
         internal static bool ValidRarity(ItemRarity rarity) => OptionCount(rarity) >= 0;
-        internal static int OptionCount(ItemRarity rarity) => rarity switch
+        public static int OptionCount(ItemRarity rarity) => rarity switch
         {
             ItemRarity.Normal => 0, ItemRarity.Uncommon => 1, ItemRarity.Rare => 2,
             ItemRarity.Epic => 3, ItemRarity.Legendary => 4, _ => -1

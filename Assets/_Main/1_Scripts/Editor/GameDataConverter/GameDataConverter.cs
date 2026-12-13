@@ -56,8 +56,10 @@ namespace DesktopCompanion.EditorTools
 
                 JObject externalShape = BuildExternalShape(sheets);
                 JArray items = ExternalSheetNormalizer.Normalize(externalShape, typeMap);
+                var migrationIds = EquipmentSheetValidator.MigrationCandidates(items);
+                GameDataAuthoringSession.MigrateEquipment(items);
 
-                var equipmentIssues = EquipmentSheetValidator.ValidateItems(items);
+                var equipmentIssues = EquipmentSheetValidator.ValidateItems(items, migrationIds);
                 if (equipmentIssues.Count > 0)
                     throw new System.InvalidOperationException(string.Join("\n", equipmentIssues));
 
