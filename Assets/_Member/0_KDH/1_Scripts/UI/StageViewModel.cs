@@ -13,6 +13,7 @@ namespace DesktopCompanion.Views
 
         public readonly BindableProperty<string> CurrentStageName = new("위치 로드 중...");
         public readonly BindableProperty<bool> IsCancelButtonInteractable = new(false);
+        public readonly BindableProperty<string> MoveRejectMessage = new(string.Empty);
 
         public RelayCommand<int> MoveCommand { get; private set; }
         public RelayCommand CancelCommand { get; private set; }
@@ -40,6 +41,7 @@ namespace DesktopCompanion.Views
                 m_worldBridge.OnTravelStarted += HandleTravelStarted;
                 m_worldBridge.OnTravelCanceled += HandleTravelCanceled;
                 m_worldBridge.OnVoyageStateChanged += HandleVoyageStateChanged;
+                m_worldBridge.OnMoveRejected += HandleMoveRejected;
 
                 RefreshCurrentStage();
             }
@@ -49,6 +51,7 @@ namespace DesktopCompanion.Views
                 m_stageSystem.OnTravelStarted += HandleTravelStarted;
                 m_stageSystem.OnTravelCanceled += HandleTravelCanceled;
                 m_stageSystem.OnVoyageStateChanged += HandleVoyageStateChanged;
+                m_stageSystem.OnMoveRejected += HandleMoveRejected;
 
                 RefreshCurrentStage();
             }
@@ -62,6 +65,7 @@ namespace DesktopCompanion.Views
                 m_worldBridge.OnTravelStarted -= HandleTravelStarted;
                 m_worldBridge.OnTravelCanceled -= HandleTravelCanceled;
                 m_worldBridge.OnVoyageStateChanged -= HandleVoyageStateChanged;
+                m_worldBridge.OnMoveRejected -= HandleMoveRejected;
                 m_worldBridge = null;
             }
 
@@ -71,6 +75,7 @@ namespace DesktopCompanion.Views
                 m_stageSystem.OnTravelStarted -= HandleTravelStarted;
                 m_stageSystem.OnTravelCanceled -= HandleTravelCanceled;
                 m_stageSystem.OnVoyageStateChanged -= HandleVoyageStateChanged;
+                m_stageSystem.OnMoveRejected -= HandleMoveRejected;
                 m_stageSystem = null;
             }
         }
@@ -78,15 +83,21 @@ namespace DesktopCompanion.Views
         private void HandleTravelStarted(int targetMapId, float duration)
         {
             m_isCanceled = false;
+            MoveRejectMessage.Value = string.Empty;
             var currentState = m_worldBridge != null ? m_worldBridge.CurrentState : (m_stageSystem?.CurrentState ?? VoyageState.Departing);
-            // 출항 가속(Departing) 동안에는 중단 버튼 비활성화, 이미 본 항해 중(Traveling) 목적지를 바꾼 경우 활성화 유지
-            IsCancelButtonInteractable.Value = (currentState == VoyageState.Traveling);
+            // 출항 중(Departing)과 항해 중(Traveling) 모두 중단 버튼 활성화 (FSD FR-06, TDD D-04)
+            IsCancelButtonInteractable.Value = (currentState == VoyageState.Departing || currentState == VoyageState.Traveling);
         }
 
         private void HandleVoyageStateChanged(VoyageState state)
         {
-            // 실제 본 항해 중(Traveling)일 때에만 중단 버튼 활성화
-            IsCancelButtonInteractable.Value = (state == VoyageState.Traveling);
+            // 출항 중(Departing)과 항해 중(Traveling) 모두 중단 버튼 활성화, 감속·정박 중 비활성화
+            IsCancelButtonInteractable.Value = (state == VoyageState.Departing || state == VoyageState.Traveling);
+        }
+
+        private void HandleMoveRejected(MoveRejectInfo info)
+        {
+            MoveRejectMessage.Value = info.Message ?? string.Empty;
         }
 
         private void HandleStageChanged(int newStageDataId)

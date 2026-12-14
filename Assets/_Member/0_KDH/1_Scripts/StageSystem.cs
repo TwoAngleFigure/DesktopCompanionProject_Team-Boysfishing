@@ -10,121 +10,20 @@ using DesktopCompanion.Views;
 namespace DesktopCompanion.Systems
 {
     /// <summary>
-    /// 복잡한 강줄기나 휘어진 해안선을 표현하기 위해 메인 육각 해역에 추가로 이어 붙이는 보조 육각형 도장(Stamp) 설정
-    /// </summary>
-    [Serializable]
-    public class HexStampZone
-    {
-        [Tooltip("스테이지 기본 위치(MapPosition) 기준 보조 육각 도장의 중심 오프셋")]
-        public Vector2 m_offset = Vector2.zero;
-
-        [Tooltip("보조 육각 도장의 반경 (중심에서 육각형 변까지의 거리, 픽셀 단위)")]
-        public float m_hexRadius = 120f;
-
-        [Tooltip("육각형의 가로(X) / 세로(Y) 비율 (기본 1, 1)")]
-        public Vector2 m_scale = Vector2.one;
-    }
-
-    /// <summary>
-    /// 스테이지별 육각형 클러스터(메인 육각형 + 보조 육각 스탬프) 소속 해역 설정 구조체
-    /// 중심점(StageData.MapPosition + m_centerOffset)을 기준으로 육각형 반경(m_hexRadius)과 비율(m_scale)로 영역을 정의하며,
-    /// 영역이 겹치는 교집합 구간에서는 중심점까지의 직선거리(distSq)가 더 가까운 스테이지가 우선권을 가집니다.
+    /// 스테이지 식별 및 공식 항구 반경 메타 정보 구조체
+    /// 실제 소속 해역(지역) 범위와 모양은 전용 에디터 툴(World Area Painter)에서 육각 타일맵(WorldAreaHexMapAsset)으로 편집합니다.
     /// </summary>
     [Serializable]
     public class StageAreaRectConfig
     {
-        [Tooltip("대상 스테이지 ID (예: 600001 ~ 600009)")]
+        [Tooltip("대상 스테이지 ID (예: 600001 ~ 600010)")]
         public int m_stageId;
 
         [Tooltip("인스펙터 식별용 이름")]
         public string m_stageName;
 
-        [Header("메인 육각 해역 설정 (방안 1 베이스)")]
-        [Tooltip("StageData.MapPosition 기준 메인 육각형 중심점 추가 오프셋 (기본 0,0)")]
-        public Vector2 m_centerOffset = Vector2.zero;
-
-        [Tooltip("메인 육각형 해역의 반경 (중심에서 변까지의 거리, 월드 픽셀 단위)")]
-        public float m_hexRadius = 180f;
-
-        [Tooltip("메인 육각형의 가로(X)·세로(Y) 비율 (1,1이면 정육각형, 늘리면 납작/길쭉한 육각형)")]
-        public Vector2 m_scale = Vector2.one;
-
-        [Header("보조 육각 스탬프 리스트 (방안 2 결합 - 필요한 스테이지만 추가)")]
-        [Tooltip("구불구불한 강이나 긴 해안선을 따라 추가로 찍어줄 보조 육각형 도장 리스트")]
-        public List<HexStampZone> m_additionalStamps = new List<HexStampZone>();
-
-        [Header("공식 항구 정박 반경")]
         [Tooltip("공식 항구 정박지로 인정할 노드(MapPosition) 중심 반경")]
         public float m_portRadius = 28f;
-
-        // 레거시 직렬화 호환용 필드 (숨김)
-        [HideInInspector] public float m_width = 360f;
-        [HideInInspector] public float m_height = 260f;
-
-        /// <summary>
-        /// 특정 월드 좌표(worldPos)가 이 스테이지의 메인 육각형 또는 보조 육각 스탬프 내부에 포함되는지 판정하고,
-        /// 포함될 경우 교집합 우선순위 비교를 위한 가장 가까운 중심점 직선거리 제곱(closestCenterDistSq)을 반환합니다.
-        /// </summary>
-        public bool TryEvaluateHexInclusion(Vector2 worldPos, Vector2 stageBasePos, out float closestCenterDistSq)
-        {
-            bool isInside = false;
-            closestCenterDistSq = float.MaxValue;
-
-            // 1) 메인 육각형 검사
-            Vector2 mainCenter = stageBasePos + m_centerOffset;
-            if (IsInsidePointyHex(worldPos, mainCenter, m_hexRadius, m_scale))
-            {
-                isInside = true;
-                closestCenterDistSq = (worldPos - mainCenter).sqrMagnitude;
-            }
-
-            // 2) 보조 육각형 스탬프들(방안 2) 검사 (합집합)
-            if (m_additionalStamps != null)
-            {
-                for (int i = 0; i < m_additionalStamps.Count; i++)
-                {
-                    var stamp = m_additionalStamps[i];
-                    if (stamp == null || stamp.m_hexRadius <= 0f) continue;
-
-                    Vector2 stampCenter = stageBasePos + stamp.m_offset;
-                    if (IsInsidePointyHex(worldPos, stampCenter, stamp.m_hexRadius, stamp.m_scale))
-                    {
-                        isInside = true;
-                        float dSq = (worldPos - stampCenter).sqrMagnitude;
-                        if (dSq < closestCenterDistSq)
-                        {
-                            closestCenterDistSq = dSq;
-                        }
-                    }
-                }
-            }
-
-            return isInside;
-        }
-
-        /// <summary>
-        /// Odd-R Pointy-Top(위아래가 뾰족한) 육각형 기하학 내부 포함 판정 공식
-        /// </summary>
-        public static bool IsInsidePointyHex(Vector2 point, Vector2 center, float radius, Vector2 scale)
-        {
-            if (radius <= 0f) return false;
-
-            float sx = Mathf.Max(0.1f, Mathf.Abs(scale.x));
-            float sy = Mathf.Max(0.1f, Mathf.Abs(scale.y));
-
-            // 비율(Scale)이 적용된 로컬 절대 거리
-            float dx = Mathf.Abs(point.x - center.x) / sx;
-            float dy = Mathf.Abs(point.y - center.y) / sy;
-
-            // Pointy-Top 정육각형의 내접반경(Apothem = radius) 기준 3축 경계 검사:
-            // 1) 좌우 수직 변까지의 거리: dx <= radius
-            // 2) 상하 대각선(60도) 4개 변까지의 거리: dx * 0.5 + dy * (sqrt(3)/2) <= radius
-            const float SIN_60 = 0.8660254f;
-            if (dx > radius) return false;
-            if (dx * 0.5f + dy * SIN_60 > radius) return false;
-
-            return true;
-        }
     }
 
     /// <summary>
@@ -136,9 +35,12 @@ namespace DesktopCompanion.Systems
         public string SaveId => "stage_system";
         public Type StateType => typeof(StageSaveData);
 
-        [Header("월드 맵 텍스처 및 2픽셀 육각형 그리드 설정")]
-        [Tooltip("에디터 툴(World Grid Painter)로 편집·저장한 물/육지 마스크 에셋 (할당 또는 Resources/WorldGridMask_01 존재 시 RGB 판정보다 우선 사용)")]
+        [Header("월드 맵 에셋 및 2픽셀 육각형 그리드 설정")]
+        [Tooltip("에디터 툴(World Grid Painter)로 편집·저장한 물/육지 마스크 에셋 (Resources/WorldGridMask_01 우선 로드)")]
         [SerializeField] private WorldGridMaskAsset m_gridMaskAsset;
+
+        [Tooltip("에디터 툴(World Area Painter)로 편집·저장한 문명 스타일 육각 해역 에셋 (Resources/WorldAreaHexMap_01 우선 로드)")]
+        [SerializeField] private WorldAreaHexMapAsset m_areaHexMapAsset;
 
         [Tooltip("그리드 파싱에 사용할 원본 월드맵 텍스처 (마스크 에셋이 없을 때 폴백으로 사용, 비워두어도 Map_01.png 자동 탐색)")]
         [SerializeField] private Texture2D m_mapTexture;
@@ -147,12 +49,8 @@ namespace DesktopCompanion.Systems
         [Range(1, 10)]
         [SerializeField] private int m_pixelsPerGrid = 2;
 
-        [Header("스테이지별 육각형 클러스터(메인 육각형 + 보조 스탬프) 소속 해역 설정")]
-        [Tooltip("각 스테이지 노드를 중심으로 하는 육각형 해역 및 보조 육각 스탬프 설정 리스트 (교집합 진입 시 중심점 직선거리 우선순위 판정)")]
+        [Header("스테이지 메타 정보 (ID / 이름 / 항구 반경)")]
         [SerializeField] private List<StageAreaRectConfig> m_stageAreaRects = new List<StageAreaRectConfig>();
-
-        [Tooltip("체크 시 유니티 Scene 뷰에서 각 스테이지의 육각형 해역 및 보조 스탬프 범위를 기즈모로 표시합니다.")]
-        [SerializeField] private bool m_drawAreaGizmos = true;
 
         // 신규 순수 C# 도메인 엔진 코어
         public WorldGridDomain GridDomain { get; private set; } = new WorldGridDomain();
@@ -186,6 +84,11 @@ namespace DesktopCompanion.Systems
             add => VoyageEngine.OnAnchored += value;
             remove => VoyageEngine.OnAnchored -= value;
         }
+
+        // 이동 거절 피드백 이벤트 (TDD §7, FSD FR-02·FR-03)
+        public event Action<MoveRejectInfo> OnMoveRejected;
+
+        public bool IsPathfinding => Pathfinder.IsSearching;
 
         // =========================================================================
         // 레거시 UI 및 낚시 시스템 호환 이벤트 / 프로퍼티 (기존 시그니처 100% 유지)
@@ -240,10 +143,27 @@ namespace DesktopCompanion.Systems
         private RecordSystem m_recordSystem;
         private int m_lastStageId = 600001;
         private int m_targetStageId = 0;
+        private int m_pendingTargetStageId = 0;
         private bool m_hasRestoredPosition = false;
         private Vector2 m_restoredPosition = Vector2.zero;
         private const float MAP_WIDTH = 2048f;
         private const float MAP_HEIGHT = 1024f;
+
+        /// <summary>
+        /// 설정 데이터(WorldVoyageConfigData)를 DataManager에서 조회하고 없으면 코드 대비값을 반환한다 (TDD D-03, §6.5).
+        /// </summary>
+        public WorldVoyageConfig ResolveVoyageConfig()
+        {
+            if (DataManager != null)
+            {
+                var configs = DataManager.GetAll<WorldVoyageConfigData>();
+                if (configs != null && configs.Count > 0 && configs[0] != null)
+                {
+                    return configs[0].ToDomainConfig();
+                }
+            }
+            return WorldVoyageConfig.Default;
+        }
 
         private void OnValidate()
         {
@@ -259,6 +179,8 @@ namespace DesktopCompanion.Systems
 
         public const string DEFAULT_GRID_MASK_RESOURCE_NAME = "WorldGridMask_01";
         public const string DEFAULT_GRID_MASK_ASSET_PATH = "Assets/_Member/0_KDH/Resources/WorldGridMask_01.asset";
+        public const string DEFAULT_AREA_HEX_MAP_RESOURCE_NAME = "WorldAreaHexMap_01";
+        public const string DEFAULT_AREA_HEX_MAP_ASSET_PATH = "Assets/_Member/0_KDH/Resources/WorldAreaHexMap_01.asset";
 
         public override void Initialize()
         {
@@ -286,8 +208,11 @@ namespace DesktopCompanion.Systems
                 }
             }
 
-            // 항해 가감속 연출 시간 설정 (가속 5초, 감속 5초, 중단 3초, 최대속도 5)
-            VoyageEngine.ConfigureTimings(5f, 5f, 3f, 5f);
+            // 항해 설정 데이터 적용 (없으면 코드 대비값 폴백, TDD D-03)
+            WorldVoyageConfig cfg = ResolveVoyageConfig();
+            m_lastStageId = cfg.DefaultStartStageId;
+            GridDomain.AreaHysteresisCells = cfg.AreaHysteresisCells;
+            VoyageEngine.ApplyConfig(cfg);
         }
 
         public override void PostInitialize()
@@ -349,24 +274,57 @@ namespace DesktopCompanion.Systems
 
         public void Tick(float dt)
         {
-            VoyageEngine.Tick(dt, GridDomain);
+            WorldVoyageConfig cfg = ResolveVoyageConfig();
+
+            if (Pathfinder.IsSearching)
+            {
+                StepPendingPathfind(cfg);
+            }
+
+            VoyageEngine.Tick(dt, GridDomain, cfg);
         }
 
         public void MoveToWorldPosition(Vector2 targetWorldPos, int targetStageId = 0)
         {
-            if (CurrentState == VoyageState.Departing || CurrentState == VoyageState.Arriving || CurrentState == VoyageState.Stopping)
+            // 입항 감속 중·중단 감속 중·경로 탐색 중에는 목적지 변경 무시 (FSD FR-07, NFR-02, TDD D-04·D-05)
+            if (CurrentState == VoyageState.Arriving || CurrentState == VoyageState.Stopping || Pathfinder.IsSearching)
             {
-                Debug.LogWarning("[StageSystem] 가감속 연출 중에는 목적지를 변경할 수 없습니다.");
                 return;
             }
 
             Vector2Int startCell = GridDomain.WorldToCell(VoyageEngine.CurrentLogicalPosition);
             Vector2Int targetCell = GridDomain.WorldToCell(targetWorldPos);
 
-            List<Vector2Int> path = Pathfinder.FindPath(startCell, targetCell, GridDomain, AccessPolicy);
-            if (path == null || path.Count == 0)
+            if (!Pathfinder.BeginFindPath(startCell, targetCell, GridDomain, AccessPolicy, out MoveRejectInfo rejectInfo))
             {
-                Debug.LogWarning($"[StageSystem] 경로 탐색 실패: 목적지({targetWorldPos})로 갈 수 있는 해로가 없습니다.");
+                if (rejectInfo.Reason != MoveRejectReason.SameLocation && rejectInfo.Reason != MoveRejectReason.Busy)
+                {
+                    OnMoveRejected?.Invoke(rejectInfo);
+                }
+                return;
+            }
+
+            m_pendingTargetStageId = targetStageId;
+            StepPendingPathfind(ResolveVoyageConfig());
+        }
+
+        private void StepPendingPathfind(WorldVoyageConfig cfg)
+        {
+            PathfindStatus status = Pathfinder.StepFindPath(cfg.PathfindNodeBudgetPerTick, out List<Vector2Int> path, out MoveRejectInfo rejectInfo);
+            if (status == PathfindStatus.InProgress)
+            {
+                return;
+            }
+
+            int targetStageId = m_pendingTargetStageId;
+            m_pendingTargetStageId = 0;
+
+            if (status != PathfindStatus.Succeeded || path == null || path.Count == 0)
+            {
+                if (rejectInfo.Reason != MoveRejectReason.None)
+                {
+                    OnMoveRejected?.Invoke(rejectInfo);
+                }
                 return;
             }
 
@@ -375,9 +333,11 @@ namespace DesktopCompanion.Systems
                 targetStageId = destCell.PortId > 0 ? destCell.PortId : (destCell.AreaId > 0 ? destCell.AreaId : m_lastStageId);
             }
 
-            m_targetStageId = targetStageId;
-            VoyageEngine.StartVoyage(path, GridDomain);
-            OnTravelStarted?.Invoke(targetStageId, VoyageEngine.TotalTravelTime);
+            if (VoyageEngine.StartVoyage(path, GridDomain, cfg))
+            {
+                m_targetStageId = targetStageId;
+                OnTravelStarted?.Invoke(targetStageId, VoyageEngine.TotalTravelTime);
+            }
         }
 
         public void MoveToStage(int targetStageId)
@@ -391,10 +351,19 @@ namespace DesktopCompanion.Systems
 
         public void CancelTravel()
         {
-            if (CurrentState == VoyageState.Traveling)
+            if (Pathfinder.IsSearching)
             {
-                VoyageEngine.CancelVoyage();
-                OnTravelCanceled?.Invoke();
+                Pathfinder.CancelFindPath();
+                m_pendingTargetStageId = 0;
+            }
+
+            // 출항 중(Departing)과 항해 중(Traveling) 모두 중단 허용 (FSD FR-06, TDD D-04)
+            if (CurrentState == VoyageState.Departing || CurrentState == VoyageState.Traveling)
+            {
+                if (VoyageEngine.CancelVoyage(ResolveVoyageConfig()))
+                {
+                    OnTravelCanceled?.Invoke();
+                }
             }
         }
 
@@ -422,6 +391,21 @@ namespace DesktopCompanion.Systems
             m_gridMaskAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<WorldGridMaskAsset>(DEFAULT_GRID_MASK_ASSET_PATH);
 #endif
             return m_gridMaskAsset;
+        }
+
+        public WorldAreaHexMapAsset ResolveAreaHexMapAsset()
+        {
+            if (m_areaHexMapAsset != null && m_areaHexMapAsset.IsValid)
+                return m_areaHexMapAsset;
+
+            m_areaHexMapAsset = Resources.Load<WorldAreaHexMapAsset>(DEFAULT_AREA_HEX_MAP_RESOURCE_NAME);
+            if (m_areaHexMapAsset != null && m_areaHexMapAsset.IsValid)
+                return m_areaHexMapAsset;
+
+#if UNITY_EDITOR
+            m_areaHexMapAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<WorldAreaHexMapAsset>(DEFAULT_AREA_HEX_MAP_ASSET_PATH);
+#endif
+            return m_areaHexMapAsset;
         }
 
         public Texture2D ResolveMapTexture()
@@ -490,28 +474,6 @@ namespace DesktopCompanion.Systems
                             targetList[j].m_stageName = defaultNames[i];
                         if (targetList[j].m_portRadius <= 12f)
                             targetList[j].m_portRadius = 28f;
-                        if (targetList[j].m_hexRadius <= 1f)
-                            targetList[j].m_hexRadius = 160f;
-                        if (targetList[j].m_scale == Vector2.zero)
-                            targetList[j].m_scale = Vector2.one;
-                        if (targetList[j].m_additionalStamps == null)
-                            targetList[j].m_additionalStamps = new List<HexStampZone>();
-
-                        for (int s = 0; s < targetList[j].m_additionalStamps.Count; s++)
-                        {
-                            var stamp = targetList[j].m_additionalStamps[s];
-                            if (stamp == null) continue;
-                            // 유니티 인스펙터에서 리스트 '+' 버튼 클릭 시 0으로 초기화되는 현상 자동 보정
-                            if (stamp.m_hexRadius <= 0f && stamp.m_scale == Vector2.zero)
-                            {
-                                stamp.m_hexRadius = 120f;
-                                stamp.m_scale = Vector2.one;
-                            }
-                            else if (stamp.m_scale == Vector2.zero)
-                            {
-                                stamp.m_scale = Vector2.one;
-                            }
-                        }
                         exists = true;
                         break;
                     }
@@ -523,10 +485,6 @@ namespace DesktopCompanion.Systems
                     {
                         m_stageId = id,
                         m_stageName = defaultNames[i],
-                        m_centerOffset = Vector2.zero,
-                        m_hexRadius = 160f,
-                        m_scale = Vector2.one,
-                        m_additionalStamps = new List<HexStampZone>(),
                         m_portRadius = 28f
                     });
                 }
@@ -556,10 +514,6 @@ namespace DesktopCompanion.Systems
                         {
                             m_stageId = st.ID,
                             m_stageName = $"{st.Name} ({st.ID})",
-                            m_centerOffset = Vector2.zero,
-                            m_hexRadius = 160f,
-                            m_scale = Vector2.one,
-                            m_additionalStamps = new List<HexStampZone>(),
                             m_portRadius = 28f
                         });
                     }
@@ -600,6 +554,9 @@ namespace DesktopCompanion.Systems
 
             var cellData = new WorldCellData[width, height];
 
+            WorldAreaHexMapAsset areaHexMap = ResolveAreaHexMapAsset();
+            bool hasAreaHexMap = (areaHexMap != null && areaHexMap.IsValid);
+
             int stageCount = m_stageAreaRects.Count;
             int[] stageIds = new int[stageCount];
             Vector2[] portPositions = new Vector2[stageCount];
@@ -612,9 +569,12 @@ namespace DesktopCompanion.Systems
                 StageData st = DataManager.GetData<StageData>(cfg.m_stageId);
                 Vector2 basePos = st != null ? st.MapPosition : GetDefaultStageMapPosition(cfg.m_stageId);
                 portPositions[i] = basePos;
-                float pr = Mathf.Max(cellSize * 2f, cfg.m_portRadius);
+                float configuredPortRadius = hasAreaHexMap ? areaHexMap.GetPortRadius(cfg.m_stageId, cfg.m_portRadius) : cfg.m_portRadius;
+                float pr = Mathf.Max(cellSize * 2f, configuredPortRadius);
                 portRadiiSq[i] = pr * pr;
             }
+
+            const float FALLBACK_AREA_RADIUS_SQ = 160f * 160f;
 
             int waterCellCount = 0;
             int maskW = maskAsset.GridWidth;
@@ -635,8 +595,6 @@ namespace DesktopCompanion.Systems
                     }
                     else
                     {
-                        // 1픽셀 정밀 편집 마스크(2048x1024)를 2픽셀 육각 그리드(1024x512)로 초고속 다운샘플링
-                        // 과반수(> 50%) 물일 때 물로 판정, 5:5 동률은 해안선 안전 우선(육지) 처리
                         int waterPx = 0;
                         int totalPx = downsample * downsample;
                         int baseMx = x * downsample + hexRowMaskOffset;
@@ -661,31 +619,27 @@ namespace DesktopCompanion.Systems
                     float cellWorldX = origin.x + (x + 0.5f) * cellSize + hexRowWorldOffset;
                     Vector2 cellWorldPos = new Vector2(cellWorldX, cellWorldY);
 
-                    int resolvedAreaId = 0;
+                    int resolvedAreaId = hasAreaHexMap ? areaHexMap.GetAreaIdAtWorldPos(cellWorldPos) : 0;
                     int portId = 0;
-                    float bestOverlapDistSq = float.MaxValue;
+                    float bestFallbackDistSq = float.MaxValue;
                     float bestPortDistSq = float.MaxValue;
 
                     for (int s = 0; s < stageCount; s++)
                     {
-                        var cfg = m_stageAreaRects[s];
                         Vector2 basePos = portPositions[s];
-
-                        if (cfg != null && cfg.TryEvaluateHexInclusion(cellWorldPos, basePos, out float hexCenterDistSq))
-                        {
-                            if (hexCenterDistSq < bestOverlapDistSq)
-                            {
-                                bestOverlapDistSq = hexCenterDistSq;
-                                resolvedAreaId = stageIds[s];
-                            }
-                        }
-
                         float pdx = cellWorldPos.x - basePos.x;
                         float pdy = cellWorldPos.y - basePos.y;
-                        float portDistSq = pdx * pdx + pdy * pdy;
-                        if (portDistSq <= portRadiiSq[s] && portDistSq < bestPortDistSq)
+                        float distSq = pdx * pdx + pdy * pdy;
+
+                        if (!hasAreaHexMap && distSq <= FALLBACK_AREA_RADIUS_SQ && distSq < bestFallbackDistSq)
                         {
-                            bestPortDistSq = portDistSq;
+                            bestFallbackDistSq = distSq;
+                            resolvedAreaId = stageIds[s];
+                        }
+
+                        if (distSq <= portRadiiSq[s] && distSq < bestPortDistSq)
+                        {
+                            bestPortDistSq = distSq;
                             portId = stageIds[s];
                         }
                     }
@@ -701,7 +655,8 @@ namespace DesktopCompanion.Systems
             }
 
             GridDomain.Initialize(width, height, cellSize, origin, cellData, m_lastStageId);
-            Debug.Log($"[StageSystem] 🎨 에디터 마스크 에셋('{maskAsset.name}', {maskW}x{maskH}) → {width}x{height} 2px 육각 그리드 최적화 로드 완료! (항해 가능 물 셀: {waterCellCount:N0}개)");
+            string areaSource = hasAreaHexMap ? $"육각 해역 에셋('{areaHexMap.name}')" : "기본 반경 폴백";
+            Debug.Log($"[StageSystem] 🎨 에디터 마스크 에셋('{maskAsset.name}', {maskW}x{maskH}) + {areaSource} → {width}x{height} 2px 그리드 로드 완료! (물 셀: {waterCellCount:N0}개)");
         }
 
         private void BuildGridFromTexture(Texture2D tex)
@@ -712,15 +667,15 @@ namespace DesktopCompanion.Systems
             float cellSize = MAP_WIDTH / width;       // 2.0 월드 유닛
             Vector2 origin = new Vector2(-MAP_WIDTH * 0.5f, -MAP_HEIGHT * 0.5f);
 
-            // GetPixels32() 일괄 로드로 209만 픽셀을 0.05초 내에 초고속 파싱
             Color32[] pixels = tex.GetPixels32();
             int texWidth = tex.width;
             int texHeight = tex.height;
 
             var cellData = new WorldCellData[width, height];
-            var allStages = DataManager.GetAll<StageData>();
 
-            // 스테이지별 육각형 클러스터 설정 및 항구 원점 캐싱 (고속 판정용)
+            WorldAreaHexMapAsset areaHexMap = ResolveAreaHexMapAsset();
+            bool hasAreaHexMap = (areaHexMap != null && areaHexMap.IsValid);
+
             int stageCount = m_stageAreaRects.Count;
             int[] stageIds = new int[stageCount];
             Vector2[] portPositions = new Vector2[stageCount];
@@ -733,62 +688,54 @@ namespace DesktopCompanion.Systems
                 StageData st = DataManager.GetData<StageData>(cfg.m_stageId);
                 Vector2 basePos = st != null ? st.MapPosition : GetDefaultStageMapPosition(cfg.m_stageId);
                 portPositions[i] = basePos;
-                float pr = Mathf.Max(cellSize * 2f, cfg.m_portRadius);
+                float configuredPortRadius = hasAreaHexMap ? areaHexMap.GetPortRadius(cfg.m_stageId, cfg.m_portRadius) : cfg.m_portRadius;
+                float pr = Mathf.Max(cellSize * 2f, configuredPortRadius);
                 portRadiiSq[i] = pr * pr;
             }
+
+            const float FALLBACK_AREA_RADIUS_SQ = 160f * 160f;
 
             int waterCellCount = 0;
 
             for (int y = 0; y < height; y++)
             {
-                // Odd-R 육각형 그리드: 홀수 행(y & 1 == 1)은 오른쪽으로 0.5칸(+0.5 * step 픽셀) 이동
                 float hexRowWorldOffset = ((y & 1) == 1) ? 0.5f * cellSize : 0f;
                 int hexRowPixelOffset = ((y & 1) == 1) ? (step >> 1) : 0;
                 float cellWorldY = origin.y + (y + 0.5f) * cellSize;
 
                 for (int x = 0; x < width; x++)
                 {
-                    // 1) 2x2 픽셀 블록 전수 검사 + 5:5 경계 판정 (과반수 초과 원칙 + 중심 픽셀 타이브레이커)
                     bool isWater = EvaluateHexCellWater(pixels, texWidth, texHeight, x * step + hexRowPixelOffset, y * step, step);
                     if (isWater) waterCellCount++;
 
-                    // 2) 육각형 클러스터(메인 육각형 + 추가 육각 스탬프) 소속 해역 판정
-                    //    교집합(겹치는 구간) 진입 시 중심점까지의 직선거리(distSq)가 더 가까운 스테이지가 우선권을 가짐
                     float cellWorldX = origin.x + (x + 0.5f) * cellSize + hexRowWorldOffset;
                     Vector2 cellWorldPos = new Vector2(cellWorldX, cellWorldY);
 
-                    int resolvedAreaId = 0;
+                    int resolvedAreaId = hasAreaHexMap ? areaHexMap.GetAreaIdAtWorldPos(cellWorldPos) : 0;
                     int portId = 0;
-                    float bestOverlapDistSq = float.MaxValue;
+                    float bestFallbackDistSq = float.MaxValue;
                     float bestPortDistSq = float.MaxValue;
 
                     for (int s = 0; s < stageCount; s++)
                     {
-                        var cfg = m_stageAreaRects[s];
                         Vector2 basePos = portPositions[s];
-
-                        if (cfg != null && cfg.TryEvaluateHexInclusion(cellWorldPos, basePos, out float hexCenterDistSq))
-                        {
-                            // 교집합 구간일 경우 직선거리(hexCenterDistSq)가 더 가까운 스테이지로 깔끔하게 판정
-                            if (hexCenterDistSq < bestOverlapDistSq)
-                            {
-                                bestOverlapDistSq = hexCenterDistSq;
-                                resolvedAreaId = stageIds[s];
-                            }
-                        }
-
-                        // 공식 항구(PortId)는 오프셋과 무관하게 실제 스테이지 노드 좌표(MapPosition) 기준으로 판정
                         float pdx = cellWorldPos.x - basePos.x;
                         float pdy = cellWorldPos.y - basePos.y;
-                        float portDistSq = pdx * pdx + pdy * pdy;
-                        if (portDistSq <= portRadiiSq[s] && portDistSq < bestPortDistSq)
+                        float distSq = pdx * pdx + pdy * pdy;
+
+                        if (!hasAreaHexMap && distSq <= FALLBACK_AREA_RADIUS_SQ && distSq < bestFallbackDistSq)
                         {
-                            bestPortDistSq = portDistSq;
+                            bestFallbackDistSq = distSq;
+                            resolvedAreaId = stageIds[s];
+                        }
+
+                        if (distSq <= portRadiiSq[s] && distSq < bestPortDistSq)
+                        {
+                            bestPortDistSq = distSq;
                             portId = stageIds[s];
                         }
                     }
 
-                    // 만약 항구 반경 내부인데 육각형 오프셋 조정으로 AreaId가 비어있다면 해당 항구 스테이지로 보정
                     if (portId > 0 && resolvedAreaId == 0)
                     {
                         resolvedAreaId = portId;
@@ -800,7 +747,8 @@ namespace DesktopCompanion.Systems
             }
 
             GridDomain.Initialize(width, height, cellSize, origin, cellData, m_lastStageId);
-            Debug.Log($"[StageSystem] 🐝 2픽셀 육각형(Hex) 월드 그리드 초기화 완료: {width}x{height} (셀 크기: {cellSize:F1}px, 항해 가능 물 셀: {waterCellCount:N0}개)");
+            string areaSource = hasAreaHexMap ? $"육각 해역 에셋('{areaHexMap.name}')" : "기본 반경 폴백";
+            Debug.Log($"[StageSystem] 🐝 2픽셀 육각형(Hex) 월드 그리드 초기화 완료 ({areaSource}): {width}x{height} (셀 크기: {cellSize:F1}px, 물 셀: {waterCellCount:N0}개)");
         }
 
         /// <summary>
@@ -878,11 +826,18 @@ namespace DesktopCompanion.Systems
 
         public object CaptureState()
         {
+            var cell = VoyageEngine.CurrentCell;
+            int areaId = cell.AreaId > 0 ? cell.AreaId : m_lastStageId;
             return new StageSaveData
             {
-                currentStageDataId = m_lastStageId,
+                currentStageDataId = areaId,
                 savedPosX = VoyageEngine.CurrentLogicalPosition.x,
-                savedPosY = VoyageEngine.CurrentLogicalPosition.y
+                savedPosY = VoyageEngine.CurrentLogicalPosition.y,
+                hasCellCoord = true,
+                lastCellX = cell.X,
+                lastCellY = cell.Y,
+                lastAreaId = areaId,
+                lastPortId = cell.PortId
             };
         }
 
@@ -890,134 +845,43 @@ namespace DesktopCompanion.Systems
         {
             if (state is StageSaveData saveData)
             {
-                m_lastStageId = saveData.currentStageDataId > 0 ? saveData.currentStageDataId : 600001;
-                if (saveData.savedPosX != 0f || saveData.savedPosY != 0f)
+                WorldVoyageConfig cfg = ResolveVoyageConfig();
+                int fallbackStageId = cfg.DefaultStartStageId;
+                m_lastStageId = saveData.lastAreaId > 0
+                    ? saveData.lastAreaId
+                    : (saveData.currentStageDataId > 0 ? saveData.currentStageDataId : fallbackStageId);
+
+                // 1순위: 신규 셀 좌표 기반 복원 (항해 중 종료 포함, 유효 수면 검증, FSD FR-12)
+                if (saveData.hasCellCoord && GridDomain.TryGetCell(new Vector2Int(saveData.lastCellX, saveData.lastCellY), out var savedCell) && savedCell.IsNavigable)
                 {
-                    m_restoredPosition = new Vector2(saveData.savedPosX, saveData.savedPosY);
+                    m_restoredPosition = GridDomain.CellToWorld(new Vector2Int(savedCell.X, savedCell.Y));
                     m_hasRestoredPosition = true;
                     VoyageEngine.SetInitialPosition(m_restoredPosition, GridDomain);
+                    return;
                 }
-                else
+
+                // 2순위: 기존 연속 좌표 저장분 복원
+                if (saveData.savedPosX != 0f || saveData.savedPosY != 0f)
                 {
-                    var stage = DataManager.GetData<StageData>(m_lastStageId);
-                    Vector2 savedPos = stage != null ? stage.MapPosition : Vector2.zero;
-                    VoyageEngine.SetInitialPosition(savedPos, GridDomain);
-                }
-            }
-        }
-
-        public static void DrawStageHexAreaGizmos(IReadOnlyList<StageAreaRectConfig> configs)
-        {
-            if (configs == null) return;
-
-            Color[] palette =
-            {
-                new Color(0.2f, 0.8f, 1.0f, 0.9f),
-                new Color(0.3f, 0.9f, 0.5f, 0.9f),
-                new Color(1.0f, 0.7f, 0.2f, 0.9f),
-                new Color(0.9f, 0.4f, 0.8f, 0.9f),
-                new Color(0.6f, 0.5f, 1.0f, 0.9f),
-                new Color(1.0f, 0.4f, 0.4f, 0.9f)
-            };
-
-            for (int i = 0; i < configs.Count; i++)
-            {
-                var cfg = configs[i];
-                if (cfg == null) continue;
-
-                Vector2 basePos = GetDefaultStageMapPosition(cfg.m_stageId);
-                Vector3 portCenter = new Vector3(basePos.x, basePos.y, 0f);
-                Vector3 mainHexCenter = new Vector3(basePos.x + cfg.m_centerOffset.x, basePos.y + cfg.m_centerOffset.y, 0f);
-
-                Color c = palette[i % palette.Length];
-                Gizmos.color = c;
-
-                // 1) 메인 육각형 해역 기즈모 그리기
-                DrawPointyHexGizmo(mainHexCenter, cfg.m_hexRadius, cfg.m_scale, c);
-
-                // 2) 보조 육각 스탬프(방안 2) 기즈모 및 메인 중심과의 연결 보조선 그리기
-                if (cfg.m_additionalStamps != null)
-                {
-                    for (int s = 0; s < cfg.m_additionalStamps.Count; s++)
+                    Vector2 pos = new Vector2(saveData.savedPosX, saveData.savedPosY);
+                    Vector2Int coord = GridDomain.WorldToCell(pos);
+                    if (GridDomain.IsWalkable(coord))
                     {
-                        var stamp = cfg.m_additionalStamps[s];
-                        if (stamp == null || stamp.m_hexRadius <= 0f) continue;
-
-                        Vector3 stampCenter = new Vector3(basePos.x + stamp.m_offset.x, basePos.y + stamp.m_offset.y, 0f);
-                        DrawPointyHexGizmo(stampCenter, stamp.m_hexRadius, stamp.m_scale, c);
-                        Gizmos.color = new Color(c.r, c.g, c.b, 0.5f);
-                        Gizmos.DrawLine(mainHexCenter, stampCenter);
+                        m_restoredPosition = pos;
+                        m_hasRestoredPosition = true;
+                        VoyageEngine.SetInitialPosition(m_restoredPosition, GridDomain);
+                        return;
                     }
                 }
 
-                // 3) 공식 항구 정박 반경 원 그리기
-                Gizmos.color = c;
-                Gizmos.DrawWireSphere(portCenter, cfg.m_portRadius);
+                // 3순위(구버전 폴백): currentStageDataId 또는 DefaultStartStageId 기본 시작 위치 복원
+                var stage = DataManager?.GetData<StageData>(m_lastStageId) ?? DataManager?.GetData<StageData>(fallbackStageId);
+                Vector2 fallbackPos = stage != null ? stage.MapPosition : Vector2.zero;
+                m_restoredPosition = fallbackPos;
+                m_hasRestoredPosition = true;
+                VoyageEngine.SetInitialPosition(fallbackPos, GridDomain);
             }
         }
-
-        private static void DrawPointyHexGizmo(Vector3 center, float apothemRadius, Vector2 scale, Color color)
-        {
-            if (apothemRadius <= 0f) return;
-
-            float sx = Mathf.Max(0.1f, Mathf.Abs(scale.x));
-            float sy = Mathf.Max(0.1f, Mathf.Abs(scale.y));
-
-            // 내접반경(Apothem = apothemRadius)으로부터 외접반경(Circumradius = R / cos(30°)) 도출
-            float circumRadius = apothemRadius / 0.8660254f;
-
-            Vector3 prev = Vector3.zero;
-            Vector3 first = Vector3.zero;
-            Gizmos.color = color;
-
-            for (int v = 0; v < 6; v++)
-            {
-                // Pointy-Top 육각형 꼭짓점 각도: 30°, 90°, 150°, 210°, 270°, 330°
-                float angleRad = (30f + v * 60f) * Mathf.Deg2Rad;
-                Vector3 vertex = center + new Vector3(
-                    Mathf.Cos(angleRad) * circumRadius * sx,
-                    Mathf.Sin(angleRad) * circumRadius * sy,
-                    0f
-                );
-
-                if (v == 0)
-                {
-                    first = vertex;
-                }
-                else
-                {
-                    Gizmos.DrawLine(prev, vertex);
-                }
-
-                // 중심에서 각 꼭짓점으로 옅은 방사형 내부 가이드선 표시
-                Gizmos.color = new Color(color.r, color.g, color.b, 0.2f);
-                Gizmos.DrawLine(center, vertex);
-                Gizmos.color = color;
-
-                prev = vertex;
-            }
-
-            Gizmos.DrawLine(prev, first);
-        }
-
-#if UNITY_EDITOR
-        private void OnDrawGizmosSelected()
-        {
-            if (!m_drawAreaGizmos || m_stageAreaRects == null) return;
-            DrawStageHexAreaGizmos(m_stageAreaRects);
-        }
-
-        private Vector2 GetEditorStagePosition(int stageId)
-        {
-            if (DataManager != null)
-            {
-                var st = DataManager.GetData<StageData>(stageId);
-                if (st != null) return st.MapPosition;
-            }
-
-            return GetDefaultStageMapPosition(stageId);
-        }
-#endif
     }
 
     [Serializable]
@@ -1026,5 +890,10 @@ namespace DesktopCompanion.Systems
         public int currentStageDataId;
         public float savedPosX;
         public float savedPosY;
+        public bool hasCellCoord;
+        public int lastCellX;
+        public int lastCellY;
+        public int lastAreaId;
+        public int lastPortId;
     }
 }

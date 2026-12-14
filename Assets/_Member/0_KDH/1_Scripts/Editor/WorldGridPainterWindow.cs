@@ -49,7 +49,6 @@ namespace DesktopCompanion.EditorTools
         private Color m_landTint = new Color(0.95f, 0.25f, 0.22f, 1f);
         private bool m_showMaskOverlay = true;
         private bool m_showStageNodes = true;
-        private bool m_showHexAreas = true;
 
         // 캔버스 줌/팬 상태
         private float m_zoom = 1.0f;
@@ -261,9 +260,8 @@ namespace DesktopCompanion.EditorTools
             }
 
             m_showStageNodes = EditorGUILayout.Toggle("스테이지 항구 노드", m_showStageNodes);
-            m_showHexAreas = EditorGUILayout.Toggle("육각 해역 테두리", m_showHexAreas);
 
-            if (GUILayout.Button("씬에서 스테이지 해역 새로고침"))
+            if (GUILayout.Button("씬에서 스테이지 노드 새로고침"))
             {
                 RefreshStageConfigs();
                 Repaint();
@@ -341,8 +339,8 @@ namespace DesktopCompanion.EditorTools
                 GUI.DrawTexture(localMapRect, m_overlayTexture, ScaleMode.StretchToFill, true);
             }
 
-            // 3) 육각형 해역 테두리 & 스테이지 항구 마커 가이드 그리기
-            if (m_showHexAreas || m_showStageNodes)
+            // 3) 스테이지 항구 마커 가이드 그리기
+            if (m_showStageNodes)
             {
                 DrawStageGuidesInClip(localMapRect, baseWidth, baseHeight);
             }
@@ -377,22 +375,6 @@ namespace DesktopCompanion.EditorTools
                 Color c = palette[i % palette.Length];
                 Vector2 basePos = StageSystem.GetDefaultStageMapPosition(cfg.m_stageId);
 
-                if (m_showHexAreas)
-                {
-                    Vector2 mainCenter = basePos + cfg.m_centerOffset;
-                    DrawHexOutlineGUI(localMapRect, mapW, mapH, mainCenter, cfg.m_hexRadius, cfg.m_scale, c);
-
-                    if (cfg.m_additionalStamps != null)
-                    {
-                        for (int s = 0; s < cfg.m_additionalStamps.Count; s++)
-                        {
-                            var stamp = cfg.m_additionalStamps[s];
-                            if (stamp == null || stamp.m_hexRadius <= 0f) continue;
-                            DrawHexOutlineGUI(localMapRect, mapW, mapH, basePos + stamp.m_offset, stamp.m_hexRadius, stamp.m_scale, c);
-                        }
-                    }
-                }
-
                 if (m_showStageNodes)
                 {
                     Vector2 guiPos = WorldToLocalGuiPos(basePos, localMapRect, mapW, mapH);
@@ -411,27 +393,6 @@ namespace DesktopCompanion.EditorTools
                 }
             }
             Handles.EndGUI();
-        }
-
-        private void DrawHexOutlineGUI(Rect localMapRect, float mapW, float mapH, Vector2 worldCenter, float apothemRadius, Vector2 scale, Color color)
-        {
-            if (apothemRadius <= 0f) return;
-            float sx = Mathf.Max(0.1f, Mathf.Abs(scale.x));
-            float sy = Mathf.Max(0.1f, Mathf.Abs(scale.y));
-            float circumRadius = apothemRadius / 0.8660254f;
-
-            Vector3[] pts = new Vector3[7];
-            for (int v = 0; v < 6; v++)
-            {
-                float rad = (30f + v * 60f) * Mathf.Deg2Rad;
-                Vector2 worldVert = worldCenter + new Vector2(Mathf.Cos(rad) * circumRadius * sx, Mathf.Sin(rad) * circumRadius * sy);
-                Vector2 guiVert = WorldToLocalGuiPos(worldVert, localMapRect, mapW, mapH);
-                pts[v] = new Vector3(guiVert.x, guiVert.y, 0f);
-            }
-            pts[6] = pts[0];
-
-            Handles.color = new Color(color.r, color.g, color.b, 0.85f);
-            Handles.DrawAAPolyLine(2f, pts);
         }
 
         private void DrawBrushCursorPreview(Rect localMapRect)

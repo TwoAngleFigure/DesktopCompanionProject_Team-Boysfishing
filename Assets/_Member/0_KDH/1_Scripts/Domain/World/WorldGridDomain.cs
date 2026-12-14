@@ -45,7 +45,11 @@ namespace DesktopCompanion.Domain.World
         private int m_confirmedAreaId = 0;
         private int m_candidateAreaId = 0;
         private int m_candidateConsecutiveCount = 0;
-        private const int HYSTERESIS_THRESHOLD = 2; // 최소 2셀 연속으로 새 영역을 밟아야 최종 영역 전환 승인
+
+        /// <summary>
+        /// 해역 경계 완충 셀 수 (0이면 즉시 전환, 1이면 2셀 연속 진입 시 전환). TDD T-02 설정 데이터 주입.
+        /// </summary>
+        public int AreaHysteresisCells { get; set; } = 1;
 
         public int GridWidth => m_gridWidth;
         public int GridHeight => m_gridHeight;
@@ -298,7 +302,8 @@ namespace DesktopCompanion.Domain.World
                 m_candidateConsecutiveCount = 1;
             }
 
-            if (m_candidateConsecutiveCount >= HYSTERESIS_THRESHOLD)
+            int requiredConsecutiveCells = Mathf.Max(1, AreaHysteresisCells + 1);
+            if (m_candidateConsecutiveCount >= requiredConsecutiveCells)
             {
                 m_confirmedAreaId = m_candidateAreaId;
                 m_candidateConsecutiveCount = 0;

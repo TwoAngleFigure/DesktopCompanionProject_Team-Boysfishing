@@ -67,6 +67,9 @@ namespace DesktopCompanion.Systems
             remove => VoyageEngine.OnAnchored -= value;
         }
 
+        public event Action<MoveRejectInfo> OnMoveRejected;
+        public bool IsPathfinding => m_stageSystem != null ? m_stageSystem.IsPathfinding : Pathfinder.IsSearching;
+
         // =========================================================================
         // [레거시 호환 API]: FishingSystem, UI 뷰모델과의 무중단 100% 호환 보장
         // =========================================================================
@@ -161,6 +164,7 @@ namespace DesktopCompanion.Systems
                 };
                 m_stageSystem.OnTravelStarted += (targetId, duration) => OnTravelStarted?.Invoke(targetId, duration);
                 m_stageSystem.OnTravelCanceled += () => OnTravelCanceled?.Invoke();
+                m_stageSystem.OnMoveRejected += info => OnMoveRejected?.Invoke(info);
                 return;
             }
 
@@ -198,24 +202,36 @@ namespace DesktopCompanion.Systems
                 return;
             }
 
-            if (CurrentState == VoyageState.Departing || CurrentState == VoyageState.Arriving || CurrentState == VoyageState.Stopping)
+            if (CurrentState == VoyageState.Arriving || CurrentState == VoyageState.Stopping || Pathfinder.IsSearching)
             {
-                Debug.LogWarning("[WorldSystemBridge] 가감속 중에는 목적지를 변경할 수 없습니다.");
                 return;
             }
 
             Vector2Int startCell = GridDomain.WorldToCell(VoyageEngine.CurrentLogicalPosition);
             Vector2Int targetCell = GridDomain.WorldToCell(targetWorldPos);
 
-            List<Vector2Int> path = Pathfinder.FindPath(startCell, targetCell, GridDomain, AccessPolicy);
-            if (path == null || path.Count == 0)
+            if (!Pathfinder.BeginFindPath(startCell, targetCell, GridDomain, AccessPolicy, out MoveRejectInfo rejectInfo))
             {
-                Debug.LogWarning($"[WorldSystemBridge] 경로 탐색 실패: 목적지({targetWorldPos})로 갈 수 있는 해로가 없습니다.");
+                if (rejectInfo.Reason != MoveRejectReason.SameLocation && rejectInfo.Reason != MoveRejectReason.Busy)
+                {
+                    OnMoveRejected?.Invoke(rejectInfo);
+                }
                 return;
             }
 
-            VoyageEngine.StartVoyage(path, GridDomain);
-            OnTravelStarted?.Invoke(GridDomain.TryGetCell(path[path.Count - 1], out var c) && c.AreaId > 0 ? c.AreaId : m_lastStageId, VoyageEngine.TotalTravelTime);
+            if (Pathfinder.StepFindPath(int.MaxValue, out List<Vector2Int> path, out MoveRejectInfo stepReject) != PathfindStatus.Succeeded || path == null || path.Count == 0)
+            {
+                if (stepReject.Reason != MoveRejectReason.None)
+                {
+                    OnMoveRejected?.Invoke(stepReject);
+                }
+                return;
+            }
+
+            if (VoyageEngine.StartVoyage(path, GridDomain))
+            {
+                OnTravelStarted?.Invoke(GridDomain.TryGetCell(path[path.Count - 1], out var c) && c.AreaId > 0 ? c.AreaId : m_lastStageId, VoyageEngine.TotalTravelTime);
+            }
         }
 
         public void MoveToStage(int targetStageId)
@@ -241,10 +257,12 @@ namespace DesktopCompanion.Systems
                 return;
             }
 
-            if (CurrentState == VoyageState.Traveling)
+            if (CurrentState == VoyageState.Departing || CurrentState == VoyageState.Traveling)
             {
-                VoyageEngine.CancelVoyage();
-                OnTravelCanceled?.Invoke();
+                if (VoyageEngine.CancelVoyage())
+                {
+                    OnTravelCanceled?.Invoke();
+                }
             }
         }
 
@@ -314,7 +332,7 @@ namespace DesktopCompanion.Systems
                             float dy = cellWorldPos.y - stage.MapPosition.y;
                             float distSq = dx * dx + dy * dy;
 
-                            if (StageAreaRectConfig.IsInsidePointyHex(cellWorldPos, stage.MapPosition, 160f, Vector2.one))
+                            if (distSq <= 25600f) // 폴백 반경 160px
                             {
                                 if (distSq < bestOverlapDistSq)
                                 {

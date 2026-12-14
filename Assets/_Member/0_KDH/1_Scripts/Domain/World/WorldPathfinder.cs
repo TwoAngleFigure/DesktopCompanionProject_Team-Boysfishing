@@ -3,10 +3,18 @@ using UnityEngine;
 
 namespace DesktopCompanion.Domain.World
 {
+    public enum PathfindStatus
+    {
+        Idle = 0,
+        InProgress = 1,
+        Succeeded = 2,
+        Failed = 3
+    }
+
     /// <summary>
     /// WorldGridDomain 기반의 6방향 육각형(Odd-R Hex) + 이진 힙(Min-Heap) A* 최단 경로 탐색기
-    /// 2픽셀(1024x512 = 약 52만 셀) 초정밀 그리드에서도 Zero-GC 배열 인덱싱과 수역 연결성(WaterGroupId) O(1) 판정을 통해
-    /// 프레임 드랍 없이 즉각적인 해로 탐색을 보장합니다.
+    /// 2픽셀(1024x512 = 약 52만 셀) 초정밀 그리드에서도 Zero-GC 배열 인덱싱과 수역 연결성(WaterGroupId) O(1) 판정,
+    /// 그리고 프레임당 노드 예산 분할(TDD D-05)을 통해 프레임 드랍 없이 해로 탐색을 보장합니다.
     /// </summary>
     public class WorldPathfinder
     {
@@ -24,6 +32,204 @@ namespace DesktopCompanion.Domain.World
         private int[] m_heap;
         private int[] m_heapPos;
         private int m_heapCount = 0;
+
+        // 프레임 분할 탐색 상태 (TDD D-05, T-05)
+        private bool m_isSearching = false;
+        private WorldGridDomain m_searchGrid;
+        private IAreaAccessPolicy m_searchPolicy;
+        private Vector2Int m_searchTargetCell;
+        private int m_searchStartIdx;
+        private int m_searchTargetIdx;
+        private int m_searchWidth;
+        private int m_searchHeight;
+
+        public bool IsSearching => m_isSearching;
+
+        public void CancelFindPath()
+        {
+            m_isSearching = false;
+            m_searchGrid = null;
+            m_searchPolicy = null;
+            m_heapCount = 0;
+        }
+
+        /// <summary>
+        /// 이동 요청을 엄격히 검증(FSD FR-02·FR-03·Q-02: 육지 자동 스냅 없음)하고 프레임 분할 A* 탐색을 초기화한다.
+        /// </summary>
+        public bool BeginFindPath(
+            Vector2Int startCell,
+            Vector2Int targetCell,
+            WorldGridDomain gridDomain,
+            IAreaAccessPolicy accessPolicy,
+            out MoveRejectInfo rejectInfo)
+        {
+            CancelFindPath();
+            rejectInfo = default;
+
+            if (gridDomain == null || gridDomain.GridWidth <= 0 || gridDomain.GridHeight <= 0)
+            {
+                rejectInfo = new MoveRejectInfo(MoveRejectReason.NotNavigable, "월드 지도가 준비되지 않았습니다.");
+                return false;
+            }
+
+            // 1) 목적지 육지/장애물 검증 (자동 스냅 없이 거절, FSD FR-02·Q-02)
+            if (!gridDomain.IsWalkable(targetCell))
+            {
+                rejectInfo = new MoveRejectInfo(MoveRejectReason.NotNavigable, "이동할 수 없는 지역입니다.");
+                return false;
+            }
+
+            // 2) 목적지 해역 해금 검증 (FSD FR-03)
+            if (accessPolicy != null && gridDomain.TryGetCell(targetCell, out var targetCellData))
+            {
+                if (!accessPolicy.CanEnterArea(targetCellData.AreaId, out string lockedReason))
+                {
+                    string msg = string.IsNullOrEmpty(lockedReason) ? "아직 개방되지 않은 해역입니다." : lockedReason;
+                    rejectInfo = new MoveRejectInfo(MoveRejectReason.AreaLocked, msg);
+                    return false;
+                }
+            }
+
+            // 3) 현재 위치와 동일 지점 선택 시 항해 시작 안 함 (FSD FR-02·Q-05)
+            Vector2Int validStart = gridDomain.IsWalkable(startCell)
+                ? startCell
+                : FindNearestWalkableWater(startCell, gridDomain, 25, requiredWaterGroup: 0);
+
+            if (!gridDomain.IsWalkable(validStart))
+            {
+                rejectInfo = new MoveRejectInfo(MoveRejectReason.NotNavigable, "현재 위치에서 출항할 수 없습니다.");
+                return false;
+            }
+
+            if (validStart == targetCell)
+            {
+                rejectInfo = new MoveRejectInfo(MoveRejectReason.SameLocation, string.Empty);
+                return false;
+            }
+
+            // 4) 연결된 수역 그룹(WaterGroupId) O(1) 사전 검증 (FSD FR-02)
+            int startWaterGroup = gridDomain.GetWaterGroupId(validStart);
+            int targetWaterGroup = gridDomain.GetWaterGroupId(targetCell);
+            if (startWaterGroup > 0 && targetWaterGroup > 0 && startWaterGroup != targetWaterGroup)
+            {
+                rejectInfo = new MoveRejectInfo(MoveRejectReason.NoPath, "수로가 막혀 도달할 수 없는 지역입니다.");
+                return false;
+            }
+
+            int width = gridDomain.GridWidth;
+            int height = gridDomain.GridHeight;
+            EnsureBuffers(width * height);
+
+            NextSearchId();
+            m_heapCount = 0;
+
+            int startIdx = validStart.y * width + validStart.x;
+            int targetIdx = targetCell.y * width + targetCell.x;
+
+            m_gCost[startIdx] = 0;
+            m_hCost[startIdx] = gridDomain.GetHexDistanceCost(validStart, targetCell);
+            m_parentIndex[startIdx] = -1;
+            m_openSearchId[startIdx] = m_currentSearchId;
+            HeapPush(startIdx);
+
+            m_isSearching = true;
+            m_searchGrid = gridDomain;
+            m_searchPolicy = accessPolicy;
+            m_searchTargetCell = targetCell;
+            m_searchStartIdx = startIdx;
+            m_searchTargetIdx = targetIdx;
+            m_searchWidth = width;
+            m_searchHeight = height;
+            return true;
+        }
+
+        /// <summary>
+        /// 프레임당 nodeBudget 만큼 A* 노드를 확장한다 (TDD D-05, T-05, FSD NFR-02).
+        /// </summary>
+        public PathfindStatus StepFindPath(int nodeBudget, out List<Vector2Int> path, out MoveRejectInfo rejectInfo)
+        {
+            path = null;
+            rejectInfo = default;
+
+            if (!m_isSearching || m_searchGrid == null)
+                return PathfindStatus.Idle;
+
+            int budget = Mathf.Max(1, nodeBudget);
+            int expanded = 0;
+
+            while (m_heapCount > 0 && expanded < budget)
+            {
+                expanded++;
+                int currentIdx = HeapPop();
+                m_closedSearchId[currentIdx] = m_currentSearchId;
+
+                if (currentIdx == m_searchTargetIdx)
+                {
+                    var rawPath = RetracePath(m_searchStartIdx, m_searchTargetIdx, m_searchWidth);
+                    path = SimplifyHexPath(rawPath, m_searchGrid);
+                    CancelFindPath();
+                    return PathfindStatus.Succeeded;
+                }
+
+                int cx = currentIdx % m_searchWidth;
+                int cy = currentIdx / m_searchWidth;
+                int currentG = m_gCost[currentIdx];
+
+                Vector2Int[] hexOffsets = m_searchGrid.GetHexNeighborOffsets(cy);
+                for (int i = 0; i < 6; i++)
+                {
+                    int nx = cx + hexOffsets[i].x;
+                    int ny = cy + hexOffsets[i].y;
+
+                    if (nx < 0 || nx >= m_searchWidth || ny < 0 || ny >= m_searchHeight)
+                        continue;
+
+                    int neighborIdx = ny * m_searchWidth + nx;
+                    if (m_closedSearchId[neighborIdx] == m_currentSearchId)
+                        continue;
+
+                    Vector2Int neighborPos = new Vector2Int(nx, ny);
+                    if (!m_searchGrid.IsWalkable(neighborPos))
+                        continue;
+
+                    if (m_searchPolicy != null && m_searchGrid.TryGetCell(neighborPos, out var neighborCell))
+                    {
+                        if (!m_searchPolicy.CanEnterArea(neighborCell.AreaId, out _))
+                            continue;
+                    }
+
+                    int stepCost = 10 + m_searchGrid.GetShorePenaltyCost(neighborPos);
+                    int tentativeG = currentG + stepCost;
+
+                    bool isOpen = (m_openSearchId[neighborIdx] == m_currentSearchId);
+                    if (!isOpen || tentativeG < m_gCost[neighborIdx])
+                    {
+                        m_gCost[neighborIdx] = tentativeG;
+                        m_hCost[neighborIdx] = m_searchGrid.GetHexDistanceCost(neighborPos, m_searchTargetCell);
+                        m_parentIndex[neighborIdx] = currentIdx;
+
+                        if (!isOpen)
+                        {
+                            m_openSearchId[neighborIdx] = m_currentSearchId;
+                            HeapPush(neighborIdx);
+                        }
+                        else
+                        {
+                            HeapUpdateUp(m_heapPos[neighborIdx]);
+                        }
+                    }
+                }
+            }
+
+            if (m_heapCount == 0)
+            {
+                CancelFindPath();
+                rejectInfo = new MoveRejectInfo(MoveRejectReason.NoPath, "수로가 막혀 도달할 수 없는 지역입니다.");
+                return PathfindStatus.Failed;
+            }
+
+            return PathfindStatus.InProgress;
+        }
 
         public List<Vector2Int> FindPath(Vector2Int startCell, Vector2Int targetCell, WorldGridDomain gridDomain, IAreaAccessPolicy accessPolicy = null)
         {

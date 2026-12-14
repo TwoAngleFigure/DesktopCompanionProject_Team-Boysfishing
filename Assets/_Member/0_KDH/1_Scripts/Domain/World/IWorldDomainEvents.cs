@@ -25,6 +25,34 @@ namespace DesktopCompanion.Domain.World
     }
 
     /// <summary>
+    /// 이동 요청 거절 사유 (TDD §7, FSD FR-02·FR-03)
+    /// </summary>
+    public enum MoveRejectReason
+    {
+        None = 0,
+        NotNavigable = 1,   // 육지 또는 장애물
+        AreaLocked = 2,     // 미개방 해역
+        NoPath = 3,         // 수로 단절
+        SameLocation = 4,   // 현재 위치와 동일 지점
+        Busy = 5            // 감속 중 또는 경로 탐색 중
+    }
+
+    /// <summary>
+    /// 이동 요청 거절 시 UI 피드백으로 전달되는 정보
+    /// </summary>
+    public readonly struct MoveRejectInfo
+    {
+        public readonly MoveRejectReason Reason;
+        public readonly string Message;
+
+        public MoveRejectInfo(MoveRejectReason reason, string message)
+        {
+            Reason = reason;
+            Message = message;
+        }
+    }
+
+    /// <summary>
     /// 도메인 계층에서 외부(뷰, 낚시 시스템, UI 등)로 상태 변화를 브로드캐스팅하는 이벤트 계약 인터페이스
     /// </summary>
     public interface IWorldDomainEvents
